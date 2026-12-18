@@ -122,13 +122,35 @@
 					},
 					indentWithTab,
 					...defaultKeymap,
-					...historyKeymap
+					...historyKeymap,
+					{
+						key: 'Escape',
+						run: (v) => {
+							v.focus();
+							return true;
+						}
+					}
 				]),
 				EditorView.lineWrapping,
 				placeholder(placeholderText),
 				livePreviewPlugin,
 				textSelectionPlugin,
 				headingFoldExtension((indices) => onCollapsedChange(indices)),
+				EditorView.domEventHandlers({
+					blur() {
+						requestAnimationFrame(() => {
+							if (!view || !view.dom.isConnected) return;
+							const active = document.activeElement;
+							const focusDroppedToPage =
+								!active || active === document.body || active === document.documentElement;
+							if (!focusDroppedToPage) return;
+							// Do not steal focus if a modal dialog or menu is open
+							if (document.querySelector('[role="dialog"], [role="menu"]')) return;
+							view.focus();
+						});
+						return false;
+					}
+				}),
 				EditorView.updateListener.of((update) => {
 					if (update.docChanged) {
 						const nextDoc = update.state.doc.toString();
