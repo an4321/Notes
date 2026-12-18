@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="en">
+	<head>
+		<meta charset="utf-8" />
+		<meta name="viewport" content="width=device-width, initial-scale=1" />
+		<meta name="text-scale" content="scale" />
+		<title>Magpie Notes</title>
+		<script>
+			(function () {
+				try {
+					var pref = localStorage.getItem('magpie-theme') || 'system';
+					var prefersDark = window.matchMedia('(prefers-color-scheme: dark)').matches;
+					var isDark = pref === 'dark' || (pref === 'system' && prefersDark);
+					document.documentElement.classList.toggle('dark', isDark);
+					document.documentElement.dataset.themePref = pref;
+				} catch (e) {}
+			})();
+		</script>
+		%sveltekit.head%
+	</head>
+	<body data-sveltekit-preload-data="hover">
+		<div style="display: contents">%sveltekit.body%</div>
+	</body>
+</html>

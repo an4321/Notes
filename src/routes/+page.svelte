@@ -1,0 +1,684 @@
+<script lang="ts">
+	import { onMount, untrack } from 'svelte';
+	import type { PageData } from './$types';
+	import type { EditorMode, FolderDTO, NoteDTO, ThemePreference } from '#lib/types.ts';
+	import Sidebar from '#lib/components/Sidebar.svelte';
+	import MarkdownEditor from '#lib/components/MarkdownEditor.svelte';
+
+	let { data }: { data: PageData } = $props();
+
+	// Workspace state (hydrated from server load)
+	let folders = $state<FolderDTO[]>([]);
+	let notes = $state<NoteDTO[]>([]);
+	let activeFolderId = $state<string | null>(null);
+	let selectedNoteId = $state<string | null>(null);
+	let searchQuery = $state('');
+	let editorMode = $state<EditorMode>('edit');
+	let sidebarOpen = $state(true);
+	let mobileSidebarOpen = $state(false);
+
+	let expandedIds = $state<Set<string>>(new Set());
+	let saveState = $state<'saved' | 'saving' | 'error'>('saved');
+
+	// Theme state
+	let themePreference = $state<ThemePreference>('system');
+
+	// Toast notification (with optional undo)
+	let toast = $state<{ message: string; undo?: () => void } | null>(null);
+	let toastTimer: ReturnType<typeof setTimeout> | null = null;
+
+	// Confirmation dialog state
+	let confirmModal = $state<{
+		title: string;
+		description: string;
+		confirmLabel: string;
+		destructive?: boolean;
+		onConfirm: () => Promise<void>;
+	} | null>(null);
+	let confirmBusy = $state(false);
+
+	let searchInputRef: HTMLInputElement | undefined = $state();
+
+	// Auto-save debounce state
+	let pendingSaveNoteId: string | null = null;
+	let saveTimer: ReturnType<typeof setTimeout> | null = null;
+
+	// Hydrate state strictly when SvelteKit `data` changes (never re-run on local state changes)
+	let lastHydratedData: PageData | null = null;
+	$effect(() => {
+		const currentData = data;
+		if (currentData === lastHydratedData) return;
+		lastHydratedData = currentData;
+
+		untrack(() => {
+			folders = currentData.folders;
+			notes = currentData.notes;
+
+			// Expand folders by default so notes inside folders are immediately visible
+			expandedIds = new Set(currentData.folders.map((f) => f.id));
+
+			if (!selectedNoteId || !currentData.notes.some((n) => n.id === selectedNoteId)) {
+				const firstActive = currentData.notes.find((n) => !n.deletedAt);
+				selectedNoteId = firstActive?.id ?? null;
+				activeFolderId = firstActive?.folderId ?? currentData.folders[0]?.id ?? null;
+			}
+		});
+	});
+
+	function applyTheme(pref: ThemePreference) {
+		themePreference = pref;
+		const prefersDark = window.matchMedia('(prefers-color-scheme: dark)').matches;
+		const dark = pref === 'dark' || (pref === 'system' && prefersDark);
+		document.documentElement.classList.toggle('dark', dark);
+		document.documentElement.dataset.themePref = pref;
+		try {
+			localStorage.setItem('magpie-theme', pref);
+		} catch {
+			// ignore storage errors
+		}
+	}
+
+	onMount(() => {
+		try {
+			const savedPref = localStorage.getItem('magpie-theme') as ThemePreference | null;
+			applyTheme(
+				savedPref === 'light' || savedPref === 'dark' || savedPref === 'system'
+					? savedPref
+					: 'system'
+			);
+
+			const savedMode = localStorage.getItem('magpie-editor-mode') as EditorMode | null;
+			editorMode = savedMode === 'edit' || savedMode === 'view' ? savedMode : 'edit';
+		} catch {
+			// ignore storage errors
+		}
+
+		const mediaQuery = window.matchMedia('(prefers-color-scheme: dark)');
+		const handleMediaChange = () => {
+			if (themePreference === 'system') {
+				applyTheme('system');
+			}
+		};
+		mediaQuery.addEventListener('change', handleMediaChange);
+
+		const handleGlobalKeydown = (e: KeyboardEvent) => {
+			const mod = e.metaKey || e.ctrlKey;
+			if (mod && e.key.toLowerCase() === 'k') {
+				e.preventDefault();
+				sidebarOpen = true;
+				queueMicrotask(() => {
+					searchInputRef?.focus();
+					searchInputRef?.select();
+				});
+			} else if (mod && e.key.toLowerCase() === 's') {
+				e.preventDefault();
+				void flushPendingSave();
+			} else if (mod && e.key === '\\') {
+				e.preventDefault();
+				sidebarOpen = !sidebarOpen;
+			}
+		};
+		window.addEventListener('keydown', handleGlobalKeydown);
+
+		const handleBeforeUnload = () => {
+			if (pendingSaveNoteId) {
+				void flushPendingSave();
+			}
+		};
+		window.addEventListener('beforeunload', handleBeforeUnload);
+
+		return () => {
+			mediaQuery.removeEventListener('change', handleMediaChange);
+			window.removeEventListener('keydown', handleGlobalKeydown);
+			window.removeEventListener('beforeunload', handleBeforeUnload);
+		};
+	});
+
+	function showToast(message: string, undo?: () => void) {
+		if (toastTimer) clearTimeout(toastTimer);
+		toast = { message, undo };
+		toastTimer = setTimeout(() => {
+			toast = null;
+		}, 4500);
+	}
+
+	function expandFolderAndAncestors(folderId: string | null) {
+		if (!folderId) return;
+		const folderById = new Map(folders.map((f) => [f.id, f]));
+		const next = new Set(expandedIds);
+		let curr: string | null = folderId;
+		while (curr) {
+			next.add(curr);
+			curr = folderById.get(curr)?.parentId ?? null;
+		}
+		expandedIds = next;
+	}
+
+	// Build folder descendant lookup for accurate recursive counts
+	let descendantsByFolder = $derived.by(() => {
+		const childrenMap = new Map<string, string[]>();
+		for (const f of folders) {
+			if (!f.parentId) continue;
+			const list = childrenMap.get(f.parentId) ?? [];
+			list.push(f.id);
+			childrenMap.set(f.parentId, list);
+		}
+
+		const result = new Map<string, Set<string>>();
+		for (const f of folders) {
+			const set = new Set<string>();
+			const stack = [f.id];
+			while (stack.length > 0) {
+				const id = stack.pop()!;
+				if (set.has(id)) continue;
+				set.add(id);
+				for (const childId of childrenMap.get(id) ?? []) {
+					stack.push(childId);
+				}
+			}
+			result.set(f.id, set);
+		}
+		return result;
+	});
+
+	let activeNotes = $derived(notes.filter((n) => !n.deletedAt));
+	let trashedNotes = $derived(
+		notes.filter((n) => Boolean(n.deletedAt)).sort((a, b) => (b.deletedAt ?? 0) - (a.deletedAt ?? 0))
+	);
+
+	let folderNoteCounts = $derived.by(() => {
+		const counts = new Map<string, number>();
+		const defaultId = folders.find((f) => f.isDefault)?.id ?? null;
+		const folderIdSet = new Set(folders.map((f) => f.id));
+
+		for (const f of folders) {
+			const subtree = descendantsByFolder.get(f.id) ?? new Set([f.id]);
+			let count = 0;
+			for (const n of activeNotes) {
+				const resolvedFolderId =
+					n.folderId && folderIdSet.has(n.folderId) ? n.folderId : defaultId;
+				if (resolvedFolderId && subtree.has(resolvedFolderId)) count++;
+			}
+			counts.set(f.id, count);
+		}
+		return counts;
+	});
+
+	let selectedNote = $derived(notes.find((n) => n.id === selectedNoteId) ?? null);
+
+	async function flushPendingSave() {
+		if (saveTimer) {
+			clearTimeout(saveTimer);
+			saveTimer = null;
+		}
+		const noteId = pendingSaveNoteId;
+		if (!noteId) return;
+		pendingSaveNoteId = null;
+
+		const target = notes.find((n) => n.id === noteId);
+		if (!target || target.deletedAt) return;
+
+		saveState = 'saving';
+		try {
+			const res = await fetch(`/api/notes/${noteId}`, {
+				method: 'PATCH',
+				headers: { 'Content-Type': 'application/json' },
+				body: JSON.stringify({
+					title: target.title,
+					content: target.content
+				})
+			});
+			if (!res.ok) throw new Error('Save failed');
+			const payload = (await res.json()) as { note: NoteDTO };
+			if (pendingSaveNoteId !== noteId) {
+				notes = notes.map((n) =>
+					n.id === noteId ? { ...n, updatedAt: payload.note.updatedAt } : n
+				);
+				saveState = 'saved';
+			}
+		} catch {
+			saveState = 'error';
+		}
+	}
+
+	function scheduleSave(noteId: string) {
+		pendingSaveNoteId = noteId;
+		saveState = 'saving';
+		if (saveTimer) clearTimeout(saveTimer);
+		saveTimer = setTimeout(() => {
+			void flushPendingSave();
+		}, 450);
+	}
+
+	async function handleSelectNote(noteId: string) {
+		if (pendingSaveNoteId && pendingSaveNoteId !== noteId) {
+			await flushPendingSave();
+		}
+		selectedNoteId = noteId;
+		const target = notes.find((n) => n.id === noteId);
+		if (target && !target.deletedAt && target.folderId) {
+			activeFolderId = target.folderId;
+		}
+		mobileSidebarOpen = false;
+	}
+
+	function handleToggleExpand(folderId: string) {
+		activeFolderId = folderId;
+		const next = new Set(expandedIds);
+		if (next.has(folderId)) {
+			next.delete(folderId);
+		} else {
+			next.add(folderId);
+		}
+		expandedIds = next;
+	}
+
+	async function handleCreateFolder(name: string, parentId: string | null) {
+		const res = await fetch('/api/folders', {
+			method: 'POST',
+			headers: { 'Content-Type': 'application/json' },
+			body: JSON.stringify({ name, parentId })
+		});
+		if (!res.ok) {
+			showToast('Could not create folder');
+			return;
+		}
+		const { folder: created } = (await res.json()) as { folder: FolderDTO };
+		folders = [...folders, created].sort((a, b) => {
+			if (a.isDefault !== b.isDefault) return a.isDefault ? -1 : 1;
+			return a.name.localeCompare(b.name);
+		});
+		activeFolderId = created.id;
+		expandFolderAndAncestors(created.id);
+	}
+
+	async function handleRenameFolder(folderId: string, newName: string) {
+		const prev = folders;
+		folders = folders.map((f) => (f.id === folderId ? { ...f, name: newName } : f));
+		const res = await fetch(`/api/folders/${folderId}`, {
+			method: 'PATCH',
+			headers: { 'Content-Type': 'application/json' },
+			body: JSON.stringify({ name: newName })
+		});
+		if (!res.ok) {
+			folders = prev;
+			showToast('Could not rename folder');
+		}
+	}
+
+	function handleRequestDeleteFolder(targetFolder: FolderDTO) {
+		confirmModal = {
+			title: `Delete "${targetFolder.name}"?`,
+			description:
+				'This folder and any subfolders will be deleted. Notes inside will be moved to Recently Deleted.',
+			confirmLabel: 'Delete Folder',
+			destructive: true,
+			onConfirm: async () => {
+				const res = await fetch(`/api/folders/${targetFolder.id}`, { method: 'DELETE' });
+				if (!res.ok) {
+					showToast('Could not delete folder');
+					return;
+				}
+				const { deletedFolderIds, trashedNoteIds } = (await res.json()) as {
+					deletedFolderIds: string[];
+					trashedNoteIds: string[];
+				};
+				const deletedSet = new Set(deletedFolderIds);
+				const trashedSet = new Set(trashedNoteIds);
+				const now = Date.now();
+				folders = folders.filter((f) => !deletedSet.has(f.id));
+				notes = notes.map((n) =>
+					trashedSet.has(n.id)
+						? { ...n, folderId: null, isPinned: false, deletedAt: now, updatedAt: now }
+						: n
+				);
+				if (activeFolderId && deletedSet.has(activeFolderId)) {
+					activeFolderId = folders.find((f) => f.isDefault)?.id ?? folders[0]?.id ?? null;
+				}
+				if (selectedNoteId && trashedSet.has(selectedNoteId)) {
+					selectedNoteId = notes.find((n) => !n.deletedAt)?.id ?? null;
+				}
+				showToast(`Deleted "${targetFolder.name}"`);
+			}
+		};
+	}
+
+	async function handleCreateNote(folderId?: string | null) {
+		await flushPendingSave();
+		const targetFolderId =
+			folderId ?? activeFolderId ?? folders.find((f) => f.isDefault)?.id ?? null;
+
+		const res = await fetch('/api/notes', {
+			method: 'POST',
+			headers: { 'Content-Type': 'application/json' },
+			body: JSON.stringify({ folderId: targetFolderId, title: '', content: '' })
+		});
+		if (!res.ok) {
+			showToast('Could not create note');
+			return;
+		}
+		const { note: created } = (await res.json()) as { note: NoteDTO };
+		notes = [created, ...notes];
+		selectedNoteId = created.id;
+		activeFolderId = created.folderId;
+		expandFolderAndAncestors(created.folderId);
+		editorMode = 'edit';
+		mobileSidebarOpen = false;
+	}
+
+	function handleTitleChange(title: string) {
+		if (!selectedNote || selectedNote.deletedAt) return;
+		const id = selectedNote.id;
+		const now = Date.now();
+		notes = notes.map((n) => (n.id === id ? { ...n, title, updatedAt: now } : n));
+		scheduleSave(id);
+	}
+
+	function handleContentChange(content: string) {
+		if (!selectedNote || selectedNote.deletedAt) return;
+		const id = selectedNote.id;
+		const now = Date.now();
+		notes = notes.map((n) => (n.id === id ? { ...n, content, updatedAt: now } : n));
+		scheduleSave(id);
+	}
+
+	async function handleTogglePin(target: NoteDTO) {
+		const nextPinned = !target.isPinned;
+		notes = notes.map((n) => (n.id === target.id ? { ...n, isPinned: nextPinned } : n));
+		const res = await fetch(`/api/notes/${target.id}`, {
+			method: 'PATCH',
+			headers: { 'Content-Type': 'application/json' },
+			body: JSON.stringify({ isPinned: nextPinned })
+		});
+		if (!res.ok) {
+			notes = notes.map((n) => (n.id === target.id ? { ...n, isPinned: !nextPinned } : n));
+			showToast('Could not update pin status');
+		}
+	}
+
+	async function handleMoveFolder(folderId: string) {
+		if (!selectedNote) return;
+		const noteId = selectedNote.id;
+		const prevFolderId = selectedNote.folderId;
+		notes = notes.map((n) => (n.id === noteId ? { ...n, folderId } : n));
+		activeFolderId = folderId;
+		expandFolderAndAncestors(folderId);
+		const res = await fetch(`/api/notes/${noteId}`, {
+			method: 'PATCH',
+			headers: { 'Content-Type': 'application/json' },
+			body: JSON.stringify({ folderId })
+		});
+		if (!res.ok) {
+			notes = notes.map((n) => (n.id === noteId ? { ...n, folderId: prevFolderId } : n));
+			showToast('Could not move note');
+			return;
+		}
+		const folderName = folders.find((f) => f.id === folderId)?.name;
+		if (folderName) showToast(`Moved to "${folderName}"`);
+	}
+
+	async function handleSoftDeleteNote(target: NoteDTO) {
+		if (pendingSaveNoteId === target.id) {
+			await flushPendingSave();
+		}
+		const now = Date.now();
+		notes = notes.map((n) =>
+			n.id === target.id ? { ...n, deletedAt: now, isPinned: false, updatedAt: now } : n
+		);
+		if (selectedNoteId === target.id) {
+			const nextActive = notes.find((n) => !n.deletedAt && n.id !== target.id);
+			selectedNoteId = nextActive?.id ?? null;
+		}
+
+		const res = await fetch(`/api/notes/${target.id}`, { method: 'DELETE' });
+		if (!res.ok) {
+			notes = notes.map((n) => (n.id === target.id ? target : n));
+			showToast('Could not delete note');
+			return;
+		}
+
+		showToast('Moved to Recently Deleted', () => {
+			void handleRestoreNote(target);
+		});
+	}
+
+	async function handleRestoreNote(target: NoteDTO) {
+		const res = await fetch(`/api/notes/${target.id}/restore`, { method: 'POST' });
+		if (!res.ok) {
+			showToast('Could not recover note');
+			return;
+		}
+		const { note: restored } = (await res.json()) as { note: NoteDTO };
+		notes = notes.map((n) => (n.id === restored.id ? restored : n));
+		expandFolderAndAncestors(restored.folderId);
+		showToast('Note recovered');
+	}
+
+	function handleRequestPermanentDelete(target: NoteDTO) {
+		confirmModal = {
+			title: 'Delete note permanently?',
+			description: `"${target.title.trim() || 'Untitled Note'}" will be permanently deleted and cannot be recovered.`,
+			confirmLabel: 'Delete Permanently',
+			destructive: true,
+			onConfirm: async () => {
+				const res = await fetch(`/api/notes/${target.id}?permanent=true`, { method: 'DELETE' });
+				if (!res.ok) {
+					showToast('Could not permanently delete note');
+					return;
+				}
+				notes = notes.filter((n) => n.id !== target.id);
+				if (selectedNoteId === target.id) {
+					selectedNoteId = notes.find((n) => !n.deletedAt)?.id ?? null;
+				}
+				showToast('Note permanently deleted');
+			}
+		};
+	}
+
+	function handleRequestEmptyTrash() {
+		confirmModal = {
+			title: 'Empty Recently Deleted?',
+			description: `All ${trashedNotes.length} deleted ${trashedNotes.length === 1 ? 'note' : 'notes'} will be permanently removed. This cannot be undone.`,
+			confirmLabel: 'Empty Trash',
+			destructive: true,
+			onConfirm: async () => {
+				const res = await fetch('/api/trash/empty', { method: 'POST' });
+				if (!res.ok) {
+					showToast('Could not empty trash');
+					return;
+				}
+				const currentTrashed = Boolean(selectedNote?.deletedAt);
+				notes = notes.filter((n) => !n.deletedAt);
+				if (currentTrashed) {
+					selectedNoteId = notes.find((n) => !n.deletedAt)?.id ?? null;
+				}
+				showToast('Recently Deleted emptied');
+			}
+		};
+	}
+
+	function handleModeChange(next: EditorMode) {
+		if (next === 'view') {
+			void flushPendingSave();
+		}
+		editorMode = next;
+		try {
+			localStorage.setItem('magpie-editor-mode', next);
+		} catch {
+			// ignore storage errors
+		}
+	}
+</script>
+
+<svelte:head>
+	<title>
+		{selectedNote?.title.trim() ? `${selectedNote.title.trim()} — Magpie Notes` : 'Magpie Notes'}
+	</title>
+</svelte:head>
+
+<div class="flex h-screen w-screen overflow-hidden bg-[var(--notes-editor)] text-[var(--notes-text)]">
+	<!-- Single Unified Desktop Sidebar -->
+	{#if sidebarOpen}
+		<div class="hidden h-full md:block">
+			<Sidebar
+				user={data.user}
+				{folders}
+				{activeNotes}
+				{trashedNotes}
+				{folderNoteCounts}
+				{activeFolderId}
+				{selectedNoteId}
+				{expandedIds}
+				{searchQuery}
+				{themePreference}
+				bind:searchInputRef
+				onSearchChange={(q) => (searchQuery = q)}
+				onToggleExpand={handleToggleExpand}
+				onSelectNote={handleSelectNote}
+				onCreateNote={handleCreateNote}
+				onCreateFolder={handleCreateFolder}
+				onRenameFolder={handleRenameFolder}
+				onDeleteFolder={handleRequestDeleteFolder}
+				onTogglePinNote={handleTogglePin}
+				onDeleteNote={handleSoftDeleteNote}
+				onRestoreNote={handleRestoreNote}
+				onPermanentDeleteNote={handleRequestPermanentDelete}
+				onEmptyTrash={handleRequestEmptyTrash}
+				onChangeTheme={applyTheme}
+			/>
+		</div>
+	{/if}
+
+	<!-- Mobile Sidebar Drawer -->
+	{#if mobileSidebarOpen}
+		<div class="fixed inset-0 z-40 flex md:hidden">
+			<div class="relative z-10 h-full shadow-2xl">
+				<Sidebar
+					user={data.user}
+					{folders}
+					{activeNotes}
+					{trashedNotes}
+					{folderNoteCounts}
+					{activeFolderId}
+					{selectedNoteId}
+					{expandedIds}
+					{searchQuery}
+					{themePreference}
+					onSearchChange={(q) => (searchQuery = q)}
+					onToggleExpand={handleToggleExpand}
+					onSelectNote={handleSelectNote}
+					onCreateNote={handleCreateNote}
+					onCreateFolder={handleCreateFolder}
+					onRenameFolder={handleRenameFolder}
+					onDeleteFolder={handleRequestDeleteFolder}
+					onTogglePinNote={handleTogglePin}
+					onDeleteNote={handleSoftDeleteNote}
+					onRestoreNote={handleRestoreNote}
+					onPermanentDeleteNote={handleRequestPermanentDelete}
+					onEmptyTrash={handleRequestEmptyTrash}
+					onChangeTheme={applyTheme}
+				/>
+			</div>
+			<button
+				type="button"
+				onclick={() => (mobileSidebarOpen = false)}
+				class="flex-1 bg-black/40 backdrop-blur-[1px]"
+				aria-label="Close sidebar"
+			></button>
+		</div>
+	{/if}
+
+	<!-- Main Note Editor / Live Preview Pane -->
+	<div class="flex h-full min-w-0 flex-1">
+		<MarkdownEditor
+			note={selectedNote}
+			{folders}
+			mode={editorMode}
+			{saveState}
+			{sidebarOpen}
+			onToggleSidebar={() => (sidebarOpen = !sidebarOpen)}
+			onOpenMobileSidebar={() => (mobileSidebarOpen = true)}
+			onModeChange={handleModeChange}
+			onTitleChange={handleTitleChange}
+			onContentChange={handleContentChange}
+			onMoveFolder={handleMoveFolder}
+			onTogglePin={() => selectedNote && handleTogglePin(selectedNote)}
+			onDelete={() => selectedNote && handleSoftDeleteNote(selectedNote)}
+			onRestore={() => selectedNote && handleRestoreNote(selectedNote)}
+			onPermanentDelete={() => selectedNote && handleRequestPermanentDelete(selectedNote)}
+			onCreateNote={() => handleCreateNote(activeFolderId)}
+		/>
+	</div>
+</div>
+
+<!-- Confirmation Dialog -->
+{#if confirmModal}
+	<div
+		class="fixed inset-0 z-50 flex items-center justify-center bg-black/45 p-4 backdrop-blur-[2px]"
+		role="dialog"
+		aria-modal="true"
+		aria-labelledby="confirm-dialog-title"
+	>
+		<div
+			class="w-full max-w-sm rounded-2xl border border-[var(--notes-border)] bg-[var(--notes-editor)] p-5 shadow-2xl"
+		>
+			<h3 id="confirm-dialog-title" class="text-base font-semibold text-[var(--notes-text)]">
+				{confirmModal.title}
+			</h3>
+			<p class="mt-2 text-sm leading-relaxed text-[var(--notes-text-secondary)]">
+				{confirmModal.description}
+			</p>
+			<div class="mt-5 flex justify-end gap-2">
+				<button
+					type="button"
+					disabled={confirmBusy}
+					onclick={() => (confirmModal = null)}
+					class="rounded-lg border border-[var(--notes-border)] bg-[var(--notes-surface)] px-3.5 py-1.5 text-xs font-medium text-[var(--notes-text)] transition hover:bg-[var(--notes-hover)]"
+				>
+					Cancel
+				</button>
+				<button
+					type="button"
+					disabled={confirmBusy}
+					onclick={async () => {
+						if (!confirmModal) return;
+						confirmBusy = true;
+						try {
+							await confirmModal.onConfirm();
+							confirmModal = null;
+						} finally {
+							confirmBusy = false;
+						}
+					}}
+					class="rounded-lg px-3.5 py-1.5 text-xs font-semibold text-white transition disabled:opacity-50 {confirmModal.destructive
+						? 'bg-red-600 hover:bg-red-700'
+						: 'bg-[var(--notes-accent)] hover:bg-[var(--notes-accent-hover)] dark:text-[#1c1c1e]'}"
+				>
+					{confirmBusy ? 'Working…' : confirmModal.confirmLabel}
+				</button>
+			</div>
+		</div>
+	</div>
+{/if}
+
+<!-- Floating Toast -->
+{#if toast}
+	<div
+		role="status"
+		class="fixed right-5 bottom-5 z-50 flex items-center gap-3 rounded-xl border border-[var(--notes-border)] bg-[var(--notes-editor)] px-4 py-2.5 text-sm shadow-lg"
+	>
+		<span class="text-[var(--notes-text)]">{toast.message}</span>
+		{#if toast.undo}
+			<button
+				type="button"
+				onclick={() => {
+					toast?.undo?.();
+					toast = null;
+				}}
+				class="font-semibold text-[var(--notes-accent)] hover:underline"
+			>
+				Undo
+			</button>
+		{/if}
+	</div>
+{/if}

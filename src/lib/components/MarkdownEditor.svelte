@@ -1,0 +1,1055 @@
+<script lang="ts">
+	import { untrack } from 'svelte';
+	import type { EditorMode, FolderDTO, NoteDTO } from '#lib/types.ts';
+	import { daysRemainingInTrash, formatFullDate } from '#lib/dates.ts';
+	import {
+		applyFormatToValue,
+		classifyMarkdownBlock,
+		countWords,
+		parseMarkdownBlocks,
+		renderMarkdown,
+		renderSingleBlock,
+		serializeMarkdownBlocks,
+		toggleTaskLine,
+		type BlockKind,
+		type FormatAction
+	} from '#lib/markdown.ts';
+
+	interface FlatFolderOption {
+		id: string;
+		label: string;
+	}
+
+	interface LiveBlock {
+		id: string;
+		raw: string;
+		kind: BlockKind;
+	}
+
+	interface Props {
+		note: NoteDTO | null;
+		folders: FolderDTO[];
+		mode: EditorMode;
+		saveState: 'saved' | 'saving' | 'error';
+		sidebarOpen: boolean;
+		onToggleSidebar: () => void;
+		onOpenMobileSidebar: () => void;
+		onModeChange: (mode: EditorMode) => void;
+		onTitleChange: (title: string) => void;
+		onContentChange: (content: string) => void;
+		onMoveFolder: (folderId: string) => void;
+		onTogglePin: () => void;
+		onDelete: () => void;
+		onRestore: () => void;
+		onPermanentDelete: () => void;
+		onCreateNote: () => void;
+	}
+
+	let {
+		note,
+		folders,
+		mode,
+		saveState,
+		sidebarOpen,
+		onToggleSidebar,
+		onOpenMobileSidebar,
+		onModeChange,
+		onTitleChange,
+		onContentChange,
+		onMoveFolder,
+		onTogglePin,
+		onDelete,
+		onRestore,
+		onPermanentDelete,
+		onCreateNote
+	}: Props = $props();
+
+	let nextBlockSeq = 0;
+	function makeBlockId(): string {
+		nextBlockSeq += 1;
+		return `blk-${nextBlockSeq}`;
+	}
+
+	let blocks = $state<LiveBlock[]>([]);
+	let activeBlockId = $state<string | null>(null);
+	let activeTextarea: HTMLTextAreaElement | undefined = $state();
+	let syncedNoteId: string | null = null;
+	let lastEmittedContent = '';
+
+	let isTrashed = $derived(Boolean(note?.deletedAt));
+	let isViewMode = $derived(mode === 'view');
+
+	let fullRenderedHtml = $derived(note ? renderMarkdown(note.content) : '');
+	let stats = $derived(note ? countWords(note.title, note.content) : { words: 0, chars: 0 });
+
+	// Keep local live blocks synchronized when switching notes or receiving external content updates
+	$effect(() => {
+		const currentNote = note;
+		const noteId = currentNote?.id ?? null;
+		const noteContent = currentNote?.content ?? '';
+		const noteDeleted = Boolean(currentNote?.deletedAt);
+
+		untrack(() => {
+			if (!currentNote) {
+				blocks = [];
+				activeBlockId = null;
+				syncedNoteId = null;
+				lastEmittedContent = '';
+				return;
+			}
+
+			const noteChanged = noteId !== syncedNoteId;
+			if (noteChanged || noteContent !== lastEmittedContent) {
+				const parsed = parseMarkdownBlocks(noteContent);
+				blocks = parsed.map((b) => ({ id: makeBlockId(), raw: b.raw, kind: b.kind }));
+				lastEmittedContent = noteContent;
+				syncedNoteId = noteId;
+
+				if (noteChanged) {
+					// Auto-focus first block only for brand-new empty notes in edit mode
+					if (mode === 'edit' && !noteDeleted && !noteContent.trim()) {
+						activeBlockId = blocks[0]?.id ?? null;
+					} else {
+						activeBlockId = null;
+					}
+				}
+			}
+		});
+	});
+
+	// Exit active block editor when entering View mode
+	$effect(() => {
+		if (mode === 'view') {
+			activeBlockId = null;
+		}
+	});
+
+	function autoResize(el: HTMLTextAreaElement) {
+		el.style.height = '0px';
+		el.style.height = `${Math.max(28, el.scrollHeight)}px`;
+	}
+
+	function resizeAction(el: HTMLTextAreaElement) {
+		autoResize(el);
+		return {
+			update() {
+				autoResize(el);
+			}
+		};
+	}
+
+	function commitBlocks(nextBlocks: LiveBlock[]) {
+		blocks = nextBlocks;
+		const serialized = serializeMarkdownBlocks(nextBlocks);
+		lastEmittedContent = serialized;
+		onContentChange(serialized);
+	}
+
+	function focusBlock(blockId: string, cursor: 'start' | 'end' | number = 'end') {
+		if (isViewMode || isTrashed) return;
+		activeBlockId = blockId;
+		queueMicrotask(() => {
+			const el = activeTextarea;
+			if (!el) return;
+			el.focus();
+			autoResize(el);
+			const len = el.value.length;
+			const pos = cursor === 'start' ? 0 : cursor === 'end' ? len : Math.max(0, Math.min(len, cursor));
+			el.setSelectionRange(pos, pos);
+		});
+	}
+
+	function updateBlockRaw(blockId: string, raw: string) {
+		const nextBlocks = blocks.map((b) =>
+			b.id === blockId ? { ...b, raw, kind: classifyMarkdownBlock(raw) } : b
+		);
+		commitBlocks(nextBlocks);
+		queueMicrotask(() => {
+			if (activeTextarea) autoResize(activeTextarea);
+		});
+	}
+
+	function toggleTaskInBlock(blockId: string) {
+		if (!note || isTrashed) return;
+		const nextBlocks = blocks.map((b) => {
+			if (b.id !== blockId) return b;
+			const toggled = toggleTaskLine(b.raw, 0);
+			return { ...b, raw: toggled, kind: classifyMarkdownBlock(toggled) };
+		});
+		commitBlocks(nextBlocks);
+	}
+
+	function handleBlockPreviewClick(e: MouseEvent, block: LiveBlock) {
+		if (isViewMode || isTrashed) return;
+		const target = e.target;
+
+		// Clicking a checkbox toggles it live without revealing raw markdown
+		if (target instanceof HTMLInputElement && target.type === 'checkbox') {
+			e.stopPropagation();
+			toggleTaskInBlock(block.id);
+			return;
+		}
+
+		// Ctrl/Cmd+Click on a link opens the link rather than editing
+		if (target instanceof HTMLAnchorElement && (e.metaKey || e.ctrlKey)) {
+			return;
+		}
+		if (target instanceof HTMLAnchorElement) {
+			e.preventDefault();
+		}
+
+		focusBlock(block.id, 'end');
+	}
+
+	function handleViewModeClick(e: MouseEvent) {
+		if (!note || isTrashed) return;
+		const target = e.target;
+		if (target instanceof HTMLInputElement && target.type === 'checkbox') {
+			const idxAttr = target.dataset.lineIndex;
+			if (idxAttr !== undefined) {
+				const updated = toggleTaskLine(note.content, Number(idxAttr));
+				if (updated !== note.content) {
+					onContentChange(updated);
+				}
+			}
+		}
+	}
+
+	function handleCanvasBottomClick() {
+		if (isViewMode || isTrashed || !note) return;
+		const last = blocks[blocks.length - 1];
+		if (!last) {
+			const created: LiveBlock = { id: makeBlockId(), raw: '', kind: 'paragraph' };
+			commitBlocks([created]);
+			focusBlock(created.id, 'start');
+			return;
+		}
+		if (!last.raw.trim()) {
+			focusBlock(last.id, 'end');
+			return;
+		}
+		const created: LiveBlock = { id: makeBlockId(), raw: '', kind: 'paragraph' };
+		commitBlocks([...blocks, created]);
+		focusBlock(created.id, 'start');
+	}
+
+	function handleBlockPaste(e: ClipboardEvent, index: number) {
+		const block = blocks[index];
+		if (!block || block.kind === 'code') return;
+
+		const pasted = e.clipboardData?.getData('text/plain');
+		if (!pasted || !pasted.includes('\n')) return;
+
+		const el = activeTextarea;
+		if (!el) return;
+
+		e.preventDefault();
+		const start = el.selectionStart ?? block.raw.length;
+		const end = el.selectionEnd ?? block.raw.length;
+		const merged = `${block.raw.slice(0, start)}${pasted}${block.raw.slice(end)}`;
+		const split = parseMarkdownBlocks(merged).map((b) => ({
+			id: makeBlockId(),
+			raw: b.raw,
+			kind: b.kind
+		}));
+		const nextBlocks = [...blocks.slice(0, index), ...split, ...blocks.slice(index + 1)];
+		commitBlocks(nextBlocks);
+		const lastInserted = split[split.length - 1];
+		if (lastInserted) {
+			focusBlock(lastInserted.id, 'end');
+		}
+	}
+
+	function handleBlockKeydown(e: KeyboardEvent, index: number) {
+		const block = blocks[index];
+		const el = activeTextarea;
+		if (!block || !el) return;
+
+		const mod = e.metaKey || e.ctrlKey;
+
+		// Inline formatting shortcuts
+		if (mod && e.key.toLowerCase() === 'b') {
+			e.preventDefault();
+			runFormat('bold');
+			return;
+		}
+		if (mod && e.key.toLowerCase() === 'i') {
+			e.preventDefault();
+			runFormat('italic');
+			return;
+		}
+
+		// Escape or Cmd/Ctrl+Enter exits current block into live preview
+		if (e.key === 'Escape' || (mod && e.key === 'Enter')) {
+			e.preventDefault();
+			activeBlockId = null;
+			return;
+		}
+
+		// Tab inserts 2 spaces
+		if (e.key === 'Tab') {
+			e.preventDefault();
+			const start = el.selectionStart;
+			const end = el.selectionEnd;
+			const next = `${block.raw.slice(0, start)}  ${block.raw.slice(end)}`;
+			updateBlockRaw(block.id, next);
+			queueMicrotask(() => el.setSelectionRange(start + 2, start + 2));
+			return;
+		}
+
+		// ArrowUp at top line -> previous block
+		if (e.key === 'ArrowUp' && !e.shiftKey && !mod && index > 0) {
+			const beforeCursor = block.raw.slice(0, el.selectionStart);
+			if (!beforeCursor.includes('\n')) {
+				e.preventDefault();
+				focusBlock(blocks[index - 1].id, 'end');
+				return;
+			}
+		}
+
+		// ArrowDown at bottom line -> next block
+		if (e.key === 'ArrowDown' && !e.shiftKey && !mod && index < blocks.length - 1) {
+			const afterCursor = block.raw.slice(el.selectionEnd);
+			if (!afterCursor.includes('\n')) {
+				e.preventDefault();
+				focusBlock(blocks[index + 1].id, 'start');
+				return;
+			}
+		}
+
+		// Backspace at position 0 -> merge into previous block
+		if (e.key === 'Backspace' && el.selectionStart === 0 && el.selectionEnd === 0 && index > 0) {
+			e.preventDefault();
+			const prev = blocks[index - 1];
+			// If previous is an empty block, just remove it
+			if (!prev.raw.trim()) {
+				const nextBlocks = [...blocks.slice(0, index - 1), ...blocks.slice(index)];
+				commitBlocks(nextBlocks);
+				focusBlock(block.id, 0);
+				return;
+			}
+			// If current block is empty, just remove current and focus previous
+			if (!block.raw) {
+				const nextBlocks = [...blocks.slice(0, index), ...blocks.slice(index + 1)];
+				commitBlocks(nextBlocks);
+				focusBlock(prev.id, 'end');
+				return;
+			}
+			// Don't merge text into code blocks or hr; focus previous instead
+			if (prev.kind === 'code' || prev.kind === 'table' || prev.kind === 'hr') {
+				focusBlock(prev.id, 'end');
+				return;
+			}
+			const joinPos = prev.raw.length;
+			const mergedRaw = `${prev.raw}${block.raw}`;
+			const mergedBlock: LiveBlock = {
+				id: prev.id,
+				raw: mergedRaw,
+				kind: classifyMarkdownBlock(mergedRaw)
+			};
+			const nextBlocks = [...blocks.slice(0, index - 1), mergedBlock, ...blocks.slice(index + 1)];
+			commitBlocks(nextBlocks);
+			focusBlock(prev.id, joinPos);
+			return;
+		}
+
+		// Enter behavior
+		if (e.key === 'Enter' && !e.shiftKey && !mod) {
+			// Inside fenced code blocks or tables, keep newlines inside the block
+			if (block.kind === 'code' || block.kind === 'table') {
+				return;
+			}
+
+			const start = el.selectionStart;
+			const end = el.selectionEnd;
+			const before = block.raw.slice(0, start);
+			const after = block.raw.slice(end);
+
+			// Auto-expand ```lang into a fenced code block
+			if (/^```[\w-]*$/.test(before.trim()) && !after.trim()) {
+				e.preventDefault();
+				const expanded = `${before.trim()}\n\n\`\`\``;
+				updateBlockRaw(block.id, expanded);
+				const pos = before.trim().length + 1;
+				queueMicrotask(() => el.setSelectionRange(pos, pos));
+				return;
+			}
+
+			e.preventDefault();
+
+			// Smart list continuation / exit on empty item
+			const taskMatch = block.raw.match(/^(\s*[-*+]\s+\[[ xX]\]\s+)(.*)$/);
+			const bulletMatch = !taskMatch ? block.raw.match(/^(\s*[-*+]\s+)(.*)$/) : null;
+			const orderedMatch = block.raw.match(/^(\s*)(\d+)(\.\s+)(.*)$/);
+
+			if (taskMatch && !taskMatch[2].trim()) {
+				updateBlockRaw(block.id, '');
+				return;
+			}
+			if (bulletMatch && !bulletMatch[2].trim()) {
+				updateBlockRaw(block.id, '');
+				return;
+			}
+			if (orderedMatch && !orderedMatch[4].trim()) {
+				updateBlockRaw(block.id, '');
+				return;
+			}
+
+			let nextPrefix = '';
+			if (taskMatch) {
+				nextPrefix = taskMatch[1].replace(/\[[xX]\]/, '[ ]');
+			} else if (bulletMatch) {
+				nextPrefix = bulletMatch[1];
+			} else if (orderedMatch) {
+				nextPrefix = `${orderedMatch[1]}${Number(orderedMatch[2]) + 1}${orderedMatch[3]}`;
+			}
+
+			const currentRaw = before;
+			const newRaw = `${nextPrefix}${after}`;
+
+			const updatedCurr: LiveBlock = {
+				id: block.id,
+				raw: currentRaw,
+				kind: classifyMarkdownBlock(currentRaw)
+			};
+			const inserted: LiveBlock = {
+				id: makeBlockId(),
+				raw: newRaw,
+				kind: classifyMarkdownBlock(newRaw)
+			};
+
+			const nextBlocks = [
+				...blocks.slice(0, index),
+				updatedCurr,
+				inserted,
+				...blocks.slice(index + 1)
+			];
+			commitBlocks(nextBlocks);
+			focusBlock(inserted.id, nextPrefix.length);
+		}
+	}
+
+	function runFormat(action: FormatAction) {
+		if (!note || isTrashed) return;
+		if (isViewMode) {
+			onModeChange('edit');
+		}
+
+		// If no active block, create or focus the last block
+		if (!activeBlockId) {
+			const last = blocks[blocks.length - 1];
+			if (last && !last.raw.trim()) {
+				activeBlockId = last.id;
+			} else {
+				const created: LiveBlock = { id: makeBlockId(), raw: '', kind: 'paragraph' };
+				commitBlocks([...blocks, created]);
+				activeBlockId = created.id;
+			}
+			queueMicrotask(() => runFormat(action));
+			return;
+		}
+
+		const idx = blocks.findIndex((b) => b.id === activeBlockId);
+		if (idx === -1) return;
+		const block = blocks[idx];
+		const el = activeTextarea;
+		const start = el?.selectionStart ?? block.raw.length;
+		const end = el?.selectionEnd ?? block.raw.length;
+
+		if (action === 'table') {
+			const tableRaw = `| Column 1 | Column 2 |\n| --- | --- |\n| Value 1 | Value 2 |`;
+			if (!block.raw.trim()) {
+				updateBlockRaw(block.id, tableRaw);
+				focusBlock(block.id, 2);
+			} else {
+				const created: LiveBlock = { id: makeBlockId(), raw: tableRaw, kind: 'table' };
+				const nextBlocks = [...blocks.slice(0, idx + 1), created, ...blocks.slice(idx + 1)];
+				commitBlocks(nextBlocks);
+				focusBlock(created.id, 2);
+			}
+			return;
+		}
+
+		if (action === 'hr') {
+			const hrBlock: LiveBlock = { id: makeBlockId(), raw: '---', kind: 'hr' };
+			const afterBlock: LiveBlock = { id: makeBlockId(), raw: '', kind: 'paragraph' };
+			const nextBlocks = !block.raw.trim()
+				? [...blocks.slice(0, idx), hrBlock, afterBlock, ...blocks.slice(idx + 1)]
+				: [...blocks.slice(0, idx + 1), hrBlock, afterBlock, ...blocks.slice(idx + 1)];
+			commitBlocks(nextBlocks);
+			focusBlock(afterBlock.id, 0);
+			return;
+		}
+
+		const next = applyFormatToValue(block.raw, start, end, action);
+		updateBlockRaw(block.id, next.value.trimEnd());
+		queueMicrotask(() => {
+			if (!activeTextarea) return;
+			activeTextarea.focus();
+			autoResize(activeTextarea);
+			activeTextarea.setSelectionRange(next.selectionStart, next.selectionEnd);
+		});
+	}
+
+	function getBlockSpacingClass(index: number): string {
+		if (index === 0) return '';
+		const prev = blocks[index - 1];
+		const curr = blocks[index];
+		const compactPair =
+			(curr.kind === 'task' && prev.kind === 'task') ||
+			(curr.kind === 'bullet' && prev.kind === 'bullet') ||
+			(curr.kind === 'ordered' && prev.kind === 'ordered');
+		if (compactPair) return 'mt-0.5';
+		if (curr.kind === 'heading') return 'mt-4';
+		return 'mt-2.5';
+	}
+
+	function getEditorTextClass(block: LiveBlock): string {
+		if (block.kind === 'code' || block.kind === 'table') {
+			return 'font-mono text-[13.5px] leading-relaxed rounded-xl border border-[var(--notes-border)] bg-[var(--notes-surface)] px-3.5 py-2.5';
+		}
+		if (block.kind === 'quote') {
+			return 'border-l-[3px] border-[var(--notes-accent)] pl-3.5 italic text-[var(--notes-text-secondary)] text-[0.965rem] leading-[1.7]';
+		}
+		if (block.kind === 'heading') {
+			const level = block.raw.match(/^(#{1,6})\s/)?.[1].length ?? 2;
+			if (level === 1) return 'text-[1.65rem] font-bold tracking-tight leading-[1.25]';
+			if (level === 2) return 'text-[1.32rem] font-bold tracking-tight leading-[1.3]';
+			return 'text-[1.1rem] font-semibold tracking-tight leading-[1.35]';
+		}
+		return 'text-[0.965rem] leading-[1.7]';
+	}
+
+	// Build indented folder options for Move dropdown
+	let folderOptions = $derived.by((): FlatFolderOption[] => {
+		const childrenMap = new Map<string | null, FolderDTO[]>();
+		const idSet = new Set(folders.map((f) => f.id));
+		for (const f of folders) {
+			const parentKey = f.parentId && idSet.has(f.parentId) ? f.parentId : null;
+			const list = childrenMap.get(parentKey) ?? [];
+			list.push(f);
+			childrenMap.set(parentKey, list);
+		}
+		const result: FlatFolderOption[] = [];
+		const walk = (parentId: string | null, depth: number) => {
+			for (const f of childrenMap.get(parentId) ?? []) {
+				const prefix = depth > 0 ? `${'  '.repeat(depth)}↳ ` : '';
+				result.push({ id: f.id, label: `${prefix}${f.name}` });
+				walk(f.id, depth + 1);
+			}
+		};
+		walk(null, 0);
+		return result;
+	});
+
+	function exportMarkdown() {
+		if (!note) return;
+		const safeTitle = (note.title.trim() || 'untitled-note')
+			.toLowerCase()
+			.replace(/[^a-z0-9]+/g, '-')
+			.replace(/^-|-$/g, '');
+		const fileContent = note.title.trim()
+			? `# ${note.title.trim()}\n\n${note.content}`
+			: note.content;
+		const blob = new Blob([fileContent], { type: 'text/markdown;charset=utf-8' });
+		const url = URL.createObjectURL(blob);
+		const a = document.createElement('a');
+		a.href = url;
+		a.download = `${safeTitle || 'note'}.md`;
+		a.click();
+		URL.revokeObjectURL(url);
+	}
+
+	const formatGroups: Array<Array<{ action: FormatAction; title: string; shortcut?: string }>> = [
+		[
+			{ action: 'heading', title: 'Heading' },
+			{ action: 'bold', title: 'Bold', shortcut: '⌘B' },
+			{ action: 'italic', title: 'Italic', shortcut: '⌘I' },
+			{ action: 'strike', title: 'Strikethrough' }
+		],
+		[
+			{ action: 'checklist', title: 'Checklist' },
+			{ action: 'bullet', title: 'Bullet List' },
+			{ action: 'number', title: 'Numbered List' },
+			{ action: 'quote', title: 'Quote' }
+		],
+		[
+			{ action: 'code', title: 'Inline Code' },
+			{ action: 'codeblock', title: 'Code Block' },
+			{ action: 'link', title: 'Insert Link' },
+			{ action: 'table', title: 'Insert Table' },
+			{ action: 'hr', title: 'Section Divider' }
+		]
+	];
+</script>
+
+<main class="relative flex h-full min-w-0 flex-1 flex-col bg-[var(--notes-editor)]" aria-label="Note editor">
+	<!-- Top macOS Toolbar -->
+	<header
+		class="flex h-13 shrink-0 items-center justify-between gap-2 border-b border-[var(--notes-border)] bg-[var(--notes-toolbar)] px-3 backdrop-blur-md"
+	>
+		<!-- Left toolbar controls -->
+		<div class="flex items-center gap-1">
+			<button
+				type="button"
+				onclick={onToggleSidebar}
+				title={sidebarOpen ? 'Hide sidebar (⌘\\)' : 'Show sidebar (⌘\\)'}
+				aria-label={sidebarOpen ? 'Hide sidebar' : 'Show sidebar'}
+				class="hidden rounded-lg p-1.5 text-[var(--notes-text-secondary)] transition hover:bg-[var(--notes-hover)] hover:text-[var(--notes-text)] md:inline-flex"
+			>
+				<svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
+					<rect width="18" height="18" x="3" y="3" rx="2" />
+					<path d="M9 3v18" />
+				</svg>
+			</button>
+
+			<button
+				type="button"
+				onclick={onOpenMobileSidebar}
+				aria-label="Open sidebar"
+				class="inline-flex items-center gap-1 rounded-lg p-1.5 text-[var(--notes-accent)] transition hover:bg-[var(--notes-hover)] md:hidden"
+			>
+				<svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+					<rect width="18" height="18" x="3" y="3" rx="2" />
+					<path d="M9 3v18" />
+				</svg>
+			</button>
+
+			{#if note && !isTrashed}
+				<select
+					aria-label="Move note to folder"
+					value={note.folderId ?? ''}
+					onchange={(e) => onMoveFolder(e.currentTarget.value)}
+					class="max-w-[160px] truncate rounded-lg border border-transparent bg-transparent px-2 py-1 text-xs font-medium text-[var(--notes-text-secondary)] transition outline-none hover:bg-[var(--notes-hover)] hover:text-[var(--notes-text)] focus:border-[var(--notes-border)]"
+				>
+					{#each folderOptions as opt (opt.id)}
+						<option value={opt.id}>{opt.label}</option>
+					{/each}
+				</select>
+			{/if}
+		</div>
+
+		<!-- Right toolbar actions -->
+		<div class="flex items-center gap-1">
+			{#if note && !isTrashed}
+				<button
+					type="button"
+					onclick={onTogglePin}
+					title={note.isPinned ? 'Unpin note' : 'Pin note'}
+					aria-label={note.isPinned ? 'Unpin note' : 'Pin note'}
+					class="rounded-lg p-1.5 transition hover:bg-[var(--notes-hover)] {note.isPinned
+						? 'text-[var(--notes-accent)]'
+						: 'text-[var(--notes-text-secondary)] hover:text-[var(--notes-text)]'}"
+				>
+					<svg
+						class="h-4 w-4"
+						viewBox="0 0 24 24"
+						fill={note.isPinned ? 'currentColor' : 'none'}
+						stroke="currentColor"
+						stroke-width="1.8"
+					>
+						<path d="M12 17v5M9 10.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H8a2 2 0 0 0 0 4 1 1 0 0 1 1 1z" />
+					</svg>
+				</button>
+
+				<button
+					type="button"
+					onclick={exportMarkdown}
+					title="Export Markdown (.md)"
+					aria-label="Export note as Markdown"
+					class="rounded-lg p-1.5 text-[var(--notes-text-secondary)] transition hover:bg-[var(--notes-hover)] hover:text-[var(--notes-text)]"
+				>
+					<svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
+						<path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
+						<polyline points="7 10 12 15 17 10" />
+						<line x1="12" x2="12" y1="15" y2="3" />
+					</svg>
+				</button>
+
+				<button
+					type="button"
+					onclick={onDelete}
+					title="Move to Recently Deleted"
+					aria-label="Delete note"
+					class="rounded-lg p-1.5 text-[var(--notes-text-secondary)] transition hover:bg-red-500/10 hover:text-[var(--notes-danger)]"
+				>
+					<svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
+						<path d="M3 6h18M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2m3 0v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6h14Z" />
+					</svg>
+				</button>
+			{/if}
+
+			<!-- Apple Notes Checkmark (Done -> View Mode) / Edit Toggle -->
+			{#if note && !isTrashed}
+				<div class="mx-1 h-4 w-px bg-[var(--notes-border)]" aria-hidden="true"></div>
+				{#if isViewMode}
+					<button
+						type="button"
+						onclick={() => onModeChange('edit')}
+						title="Edit note"
+						aria-label="Edit note"
+						class="inline-flex h-7 items-center gap-1.5 rounded-full border border-[var(--notes-border)] bg-[var(--notes-surface)] px-2.5 text-xs font-medium text-[var(--notes-text)] transition hover:border-[var(--notes-accent)] hover:text-[var(--notes-accent)]"
+					>
+						<svg class="h-3.5 w-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+							<path d="M17 3a2.85 2.83 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5Z" />
+						</svg>
+						<span>Edit</span>
+					</button>
+				{:else}
+					<button
+						type="button"
+						onclick={() => {
+							activeBlockId = null;
+							onModeChange('view');
+						}}
+						title="Done — Open view mode"
+						aria-label="Done editing (open view mode)"
+						class="inline-flex h-7 w-7 items-center justify-center rounded-full bg-[var(--notes-accent)] text-white shadow-xs transition hover:bg-[var(--notes-accent-hover)] dark:text-[#1c1c1e]"
+					>
+						<svg
+							class="h-4 w-4"
+							viewBox="0 0 24 24"
+							fill="none"
+							stroke="currentColor"
+							stroke-width="2.6"
+							stroke-linecap="round"
+							stroke-linejoin="round"
+						>
+							<path d="M20 6 9 17l-5-5" />
+						</svg>
+					</button>
+				{/if}
+			{/if}
+		</div>
+	</header>
+
+	{#if !note}
+		<!-- Empty Editor State -->
+		<div class="flex flex-1 flex-col items-center justify-center px-6 text-center">
+			<div
+				class="mb-4 flex h-14 w-14 items-center justify-center rounded-2xl bg-[var(--notes-surface)] text-[var(--notes-accent)]"
+			>
+				<svg class="h-7 w-7" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6">
+					<path d="M14.5 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7.5L14.5 2z" />
+					<polyline points="14 2 14 8 20 8" />
+					<line x1="8" x2="16" y1="13" y2="13" />
+					<line x1="8" x2="13" y1="17" y2="17" />
+				</svg>
+			</div>
+			<h3 class="text-base font-semibold text-[var(--notes-text)]">No Note Selected</h3>
+			<p class="mt-1 max-w-xs text-sm text-[var(--notes-text-secondary)]">
+				Pick a note from the list or start a fresh Markdown note.
+			</p>
+			<button
+				type="button"
+				onclick={onCreateNote}
+				class="mt-4 rounded-lg bg-[var(--notes-accent)] px-4 py-2 text-sm font-semibold text-white shadow-xs transition hover:bg-[var(--notes-accent-hover)] dark:text-[#1c1c1e]"
+			>
+				Create New Note
+			</button>
+		</div>
+	{:else if isTrashed}
+		<!-- Recently Deleted Read-Only Banner & View -->
+		<div
+			class="flex flex-wrap items-center justify-between gap-3 border-b border-[var(--notes-border)] bg-[var(--notes-accent-soft)] px-5 py-3 text-sm"
+		>
+			<div class="text-[var(--notes-text)]">
+				<span class="font-semibold">Recently Deleted</span>
+				<span class="ml-1.5 text-[var(--notes-text-secondary)]">
+					— {note.deletedAt ? daysRemainingInTrash(note.deletedAt) : 30} days remaining before permanent removal.
+				</span>
+			</div>
+			<div class="flex items-center gap-2">
+				<button
+					type="button"
+					onclick={onRestore}
+					class="rounded-lg bg-[var(--notes-accent)] px-3 py-1.5 text-xs font-semibold text-white transition hover:bg-[var(--notes-accent-hover)] dark:text-[#1c1c1e]"
+				>
+					Recover Note
+				</button>
+				<button
+					type="button"
+					onclick={onPermanentDelete}
+					class="rounded-lg border border-red-500/30 bg-red-500/10 px-3 py-1.5 text-xs font-semibold text-[var(--notes-danger)] transition hover:bg-red-500/20"
+				>
+					Delete Permanently
+				</button>
+			</div>
+		</div>
+
+		<div class="flex-1 overflow-y-auto px-6 py-7 md:px-12">
+			<div class="mx-auto max-w-3xl">
+				<p class="mb-4 text-center text-xs text-[var(--notes-text-muted)]">
+					Deleted {note.deletedAt ? formatFullDate(note.deletedAt) : ''}
+				</p>
+				<h1 class="mb-5 text-2xl font-bold tracking-tight text-[var(--notes-text)]">
+					{note.title.trim() || 'Untitled Note'}
+				</h1>
+				<div class="notes-markdown opacity-85">
+					{@html fullRenderedHtml}
+				</div>
+			</div>
+		</div>
+	{:else}
+		<!-- Unified Single-Pane Canvas (Live Preview Edit Mode OR Clean View Mode) -->
+		<div class="flex-1 overflow-y-auto px-6 py-6 md:px-12">
+			<div class="mx-auto flex min-h-full max-w-3xl flex-col">
+				<!-- Centered Apple Notes Metadata -->
+				<div
+					class="mb-4 flex flex-wrap items-center justify-center gap-2 text-[11.5px] text-[var(--notes-text-muted)]"
+				>
+					<span>{formatFullDate(note.updatedAt)}</span>
+					<span>·</span>
+					<span>{stats.words} {stats.words === 1 ? 'word' : 'words'}</span>
+					<span>·</span>
+					<span class="inline-flex items-center gap-1">
+						{#if saveState === 'saving'}
+							<span class="h-1.5 w-1.5 animate-pulse rounded-full bg-[var(--notes-accent)]"></span>
+							Saving…
+						{:else if saveState === 'error'}
+							<span class="text-[var(--notes-danger)]">Save failed</span>
+						{:else}
+							Saved
+						{/if}
+					</span>
+					{#if isViewMode}
+						<span>·</span>
+						<span class="font-medium text-[var(--notes-accent)]">View Mode</span>
+					{/if}
+				</div>
+
+				<!-- Title -->
+				{#if isViewMode}
+					<h1 class="mb-5 text-2xl font-bold tracking-tight text-[var(--notes-text)] md:text-[1.75rem]">
+						{note.title.trim() || 'Untitled Note'}
+					</h1>
+				{:else}
+					<input
+						type="text"
+						value={note.title}
+						oninput={(e) => onTitleChange(e.currentTarget.value)}
+						onfocus={() => (activeBlockId = null)}
+						onkeydown={(e) => {
+							if (e.key === 'Enter' || e.key === 'ArrowDown') {
+								e.preventDefault();
+								if (blocks[0]) {
+									focusBlock(blocks[0].id, 'start');
+								} else {
+									handleCanvasBottomClick();
+								}
+							}
+						}}
+						placeholder="Title"
+						aria-label="Note title"
+						class="mb-4 w-full bg-transparent text-2xl font-bold tracking-tight text-[var(--notes-text)] placeholder-[var(--notes-text-muted)] outline-none md:text-[1.75rem]"
+					/>
+				{/if}
+
+				{#if isViewMode}
+					<!-- Clean Read/View Mode -->
+					<!-- svelte-ignore a11y_click_events_have_key_events -->
+					<!-- svelte-ignore a11y_no_static_element_interactions -->
+					<div
+						onclick={handleViewModeClick}
+						ondblclick={() => onModeChange('edit')}
+						class="notes-markdown flex-1 pb-24"
+						aria-label="Note view mode"
+					>
+						{@html fullRenderedHtml}
+					</div>
+				{:else}
+					<!-- Unified Live-Preview Block Editor -->
+					<div class="flex flex-1 flex-col" aria-label="Live preview Markdown editor">
+						{#each blocks as block, index (block.id)}
+							{@const isActive = activeBlockId === block.id}
+							<div class="{getBlockSpacingClass(index)}">
+								{#if isActive}
+									<textarea
+										bind:this={activeTextarea}
+										use:resizeAction
+										rows={1}
+										value={block.raw}
+										oninput={(e) => updateBlockRaw(block.id, e.currentTarget.value)}
+										onkeydown={(e) => handleBlockKeydown(e, index)}
+										onpaste={(e) => handleBlockPaste(e, index)}
+										onblur={() => {
+											if (activeBlockId === block.id) {
+												activeBlockId = null;
+											}
+										}}
+										placeholder={blocks.length === 1
+											? 'Start writing in Markdown…'
+											: 'Type Markdown…'}
+										aria-label="Active Markdown block"
+										spellcheck="true"
+										class="block w-full resize-none overflow-hidden bg-transparent text-[var(--notes-text)] placeholder-[var(--notes-text-muted)] outline-none {getEditorTextClass(
+											block
+										)}"
+									></textarea>
+								{:else}
+									<!-- svelte-ignore a11y_click_events_have_key_events -->
+									<!-- svelte-ignore a11y_no_static_element_interactions -->
+									<div
+										onclick={(e) => handleBlockPreviewClick(e, block)}
+										class="notes-markdown live-block-preview cursor-text rounded-md transition-colors hover:bg-[var(--notes-hover)]/45 {block.raw.trim()
+											? ''
+											: 'text-[var(--notes-text-muted)]'}"
+									>
+										{#if block.raw.trim()}
+											{@html renderSingleBlock(block.raw)}
+										{:else if blocks.length === 1}
+											<p class="italic text-[var(--notes-text-muted)]">
+												Start writing in Markdown…
+											</p>
+										{:else}
+											<div class="h-6"></div>
+										{/if}
+									</div>
+								{/if}
+							</div>
+						{/each}
+
+						<!-- Clickable empty canvas area below blocks -->
+						<!-- svelte-ignore a11y_click_events_have_key_events -->
+						<!-- svelte-ignore a11y_no_static_element_interactions -->
+						<div
+							onclick={handleCanvasBottomClick}
+							class="min-h-36 flex-1 cursor-text pb-28"
+							aria-hidden="true"
+						></div>
+					</div>
+				{/if}
+			</div>
+		</div>
+
+		<!-- Floating Bottom Markdown Actions Dock (only in Edit mode) -->
+		{#if !isViewMode}
+			<div
+				class="pointer-events-none absolute inset-x-0 bottom-5 z-20 flex justify-center px-4"
+			>
+				<div
+					class="pointer-events-auto flex max-w-full flex-wrap items-center justify-center gap-1 rounded-2xl border border-[var(--notes-border)] bg-[var(--notes-toolbar)] px-2.5 py-2 shadow-xl shadow-black/10 backdrop-blur-xl dark:shadow-black/50"
+					role="toolbar"
+					aria-label="Markdown formatting"
+				>
+					{#each formatGroups as group, groupIdx (groupIdx)}
+						{#if groupIdx > 0}
+							<div
+								class="mx-1 hidden h-6 w-px bg-[var(--notes-border)] sm:block"
+								aria-hidden="true"
+							></div>
+						{/if}
+						{#each group as btn (btn.action)}
+							<button
+								type="button"
+								onmousedown={(e) => {
+									e.preventDefault();
+									runFormat(btn.action);
+								}}
+								title={btn.shortcut ? `${btn.title} (${btn.shortcut})` : btn.title}
+								aria-label={btn.shortcut ? `${btn.title} (${btn.shortcut})` : btn.title}
+								class="group relative flex h-10 w-10 shrink-0 items-center justify-center rounded-xl text-[var(--notes-text-secondary)] transition hover:bg-[var(--notes-hover)] hover:text-[var(--notes-text)] active:scale-95"
+							>
+								<!-- Floating Hover Tooltip -->
+								<span
+									class="pointer-events-none absolute bottom-full left-1/2 z-30 mb-2.5 hidden -translate-x-1/2 items-center gap-1.5 rounded-lg border border-[var(--notes-border)] bg-[var(--notes-editor)] px-2.5 py-1 text-[11.5px] font-medium whitespace-nowrap text-[var(--notes-text)] shadow-md group-hover:flex group-focus-visible:flex"
+								>
+									<span>{btn.title}</span>
+									{#if btn.shortcut}
+										<kbd class="text-[10.5px] text-[var(--notes-text-muted)]">{btn.shortcut}</kbd>
+									{/if}
+								</span>
+
+								{#if btn.action === 'heading'}
+									<svg class="h-5 w-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">
+										<path d="M5 5v14" />
+										<path d="M15 5v14" />
+										<path d="M5 12h10" />
+										<path d="M19 14c0-1.1.9-2 2-2s2 .9 2 2c0 .8-.5 1.4-1.2 1.9L19 19h4" />
+									</svg>
+								{:else if btn.action === 'bold'}
+									<svg class="h-5 w-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
+										<path d="M6 4h8a4 4 0 0 1 0 8H6z" />
+										<path d="M6 12h9a4 4 0 0 1 0 8H6z" />
+									</svg>
+								{:else if btn.action === 'italic'}
+									<svg class="h-5 w-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">
+										<line x1="19" x2="10" y1="4" y2="4" />
+										<line x1="14" x2="5" y1="20" y2="20" />
+										<line x1="15" x2="9" y1="4" y2="20" />
+									</svg>
+								{:else if btn.action === 'strike'}
+									<svg class="h-5 w-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">
+										<path d="M16 4H9.5a3.5 3.5 0 0 0-3.2 4.9" />
+										<path d="M14 12a4 4 0 0 1 0 8H6" />
+										<line x1="4" x2="20" y1="12" y2="12" />
+									</svg>
+								{:else if btn.action === 'checklist'}
+									<svg class="h-5 w-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+										<path d="m3 7 2 2 4-4" />
+										<path d="m3 17 2 2 4-4" />
+										<path d="M13 7h8" />
+										<path d="M13 17h8" />
+									</svg>
+								{:else if btn.action === 'bullet'}
+									<svg class="h-5 w-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+										<circle cx="4.5" cy="6.5" r="1.3" fill="currentColor" stroke="none" />
+										<circle cx="4.5" cy="12" r="1.3" fill="currentColor" stroke="none" />
+										<circle cx="4.5" cy="17.5" r="1.3" fill="currentColor" stroke="none" />
+										<path d="M9 6.5h11" />
+										<path d="M9 12h11" />
+										<path d="M9 17.5h11" />
+									</svg>
+								{:else if btn.action === 'number'}
+									<svg class="h-5 w-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+										<path d="M10 6h11" />
+										<path d="M10 12h11" />
+										<path d="M10 18h11" />
+										<path d="M4 6h1v4" />
+										<path d="M4 10h2" />
+										<path d="M6 18H4c0-1 2-2 2-3s-1-1.5-2-1" />
+									</svg>
+								{:else if btn.action === 'quote'}
+									<svg class="h-5 w-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+										<path d="M10 11H6a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h3a1 1 0 0 1 1 1v6c0 2.667-1.333 4.333-4 5" />
+										<path d="M19 11h-4a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h3a1 1 0 0 1 1 1v6c0 2.667-1.333 4.333-4 5" />
+									</svg>
+								{:else if btn.action === 'code'}
+									<svg class="h-5 w-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+										<polyline points="16 18 22 12 16 6" />
+										<polyline points="8 6 2 12 8 18" />
+									</svg>
+								{:else if btn.action === 'codeblock'}
+									<svg class="h-5 w-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+										<rect width="18" height="16" x="3" y="4" rx="2.5" />
+										<path d="m7.5 9.5 3 2.5-3 2.5" />
+										<path d="M13 14.5h3.5" />
+									</svg>
+								{:else if btn.action === 'link'}
+									<svg class="h-5 w-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+										<path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71" />
+										<path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71" />
+									</svg>
+								{:else if btn.action === 'table'}
+									<svg class="h-5 w-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+										<rect width="18" height="16" x="3" y="4" rx="2" />
+										<path d="M3 10h18" />
+										<path d="M3 15h18" />
+										<path d="M9 4v16" />
+										<path d="M15 4v16" />
+									</svg>
+								{:else if btn.action === 'hr'}
+									<svg class="h-5 w-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+										<path d="M6 6h12" opacity="0.4" />
+										<path d="M3 12h18" stroke-width="2.4" />
+										<path d="M6 18h12" opacity="0.4" />
+									</svg>
+								{/if}
+							</button>
+						{/each}
+					{/each}
+				</div>
+			</div>
+		{/if}
+	{/if}
+</main>
