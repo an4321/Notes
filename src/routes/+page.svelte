@@ -643,60 +643,42 @@
 		</div>
 	{/if}
 
-	<!-- Mobile Bottom Sheet Drawer -->
+	<!-- Mobile Full-Screen Sidebar View -->
 	{#if mobileSidebarOpen}
-		<div class="fixed inset-0 z-40 flex flex-col justify-end md:hidden">
-			<button
-				type="button"
-				onclick={() => (mobileSidebarOpen = false)}
-				class="flex-1 bg-black/45 backdrop-blur-[2px]"
-				aria-label="Close menu drawer"
-			></button>
-			<div
-				class="animate-sheet-up relative z-10 flex h-[82dvh] max-h-[86dvh] w-full flex-col overflow-hidden rounded-t-3xl border-t border-[var(--notes-border)] bg-[var(--notes-sidebar)] pb-[env(safe-area-inset-bottom)] shadow-2xl"
-				role="dialog"
-				aria-modal="true"
-				aria-label="Folders and notes"
-			>
-				<!-- Sheet Drag Handle -->
-				<div class="flex shrink-0 items-center justify-center pt-2.5 pb-1">
-					<button
-						type="button"
-						onclick={() => (mobileSidebarOpen = false)}
-						aria-label="Close menu drawer"
-						class="h-1.5 w-11 rounded-full bg-black/15 transition hover:bg-black/25 dark:bg-white/20 dark:hover:bg-white/30"
-					></button>
-				</div>
-
-				<div class="min-h-0 flex-1 overflow-hidden">
-					<Sidebar
-						user={data.user}
-						{folders}
-						{activeNotes}
-						{trashedNotes}
-						{folderNoteCounts}
-						{activeFolderId}
-						{selectedNoteId}
-						{expandedIds}
-						{searchQuery}
-						{themePreference}
-						fullWidth={true}
-						onSearchChange={(q) => (searchQuery = q)}
-						onToggleExpand={handleToggleExpand}
-						onSelectNote={handleSelectNote}
-						onCreateNote={handleCreateNote}
-						onCreateFolder={handleCreateFolder}
-						onRenameFolder={handleRenameFolder}
-						onDeleteFolder={handleRequestDeleteFolder}
-						onTogglePinNote={handleTogglePin}
-						onDeleteNote={handleSoftDeleteNote}
-						onRestoreNote={handleRestoreNote}
-						onPermanentDeleteNote={handleRequestPermanentDelete}
-						onEmptyTrash={handleRequestEmptyTrash}
-						onChangeTheme={applyTheme}
-					/>
-				</div>
-			</div>
+		<div
+			class="fixed inset-0 z-40 flex h-dvh w-screen flex-col bg-[var(--notes-sidebar)] pt-[env(safe-area-inset-top)] pb-[env(safe-area-inset-bottom)] md:hidden"
+			role="dialog"
+			aria-modal="true"
+			aria-label="Folders and notes"
+			tabindex="-1"
+		>
+			<Sidebar
+				user={data.user}
+				{folders}
+				{activeNotes}
+				{trashedNotes}
+				{folderNoteCounts}
+				{activeFolderId}
+				{selectedNoteId}
+				{expandedIds}
+				{searchQuery}
+				{themePreference}
+				fullWidth={true}
+				onClose={() => (mobileSidebarOpen = false)}
+				onSearchChange={(q) => (searchQuery = q)}
+				onToggleExpand={handleToggleExpand}
+				onSelectNote={handleSelectNote}
+				onCreateNote={handleCreateNote}
+				onCreateFolder={handleCreateFolder}
+				onRenameFolder={handleRenameFolder}
+				onDeleteFolder={handleRequestDeleteFolder}
+				onTogglePinNote={handleTogglePin}
+				onDeleteNote={handleSoftDeleteNote}
+				onRestoreNote={handleRestoreNote}
+				onPermanentDeleteNote={handleRequestPermanentDelete}
+				onEmptyTrash={handleRequestEmptyTrash}
+				onChangeTheme={applyTheme}
+			/>
 		</div>
 	{/if}
 

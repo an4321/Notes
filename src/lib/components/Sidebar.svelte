@@ -18,6 +18,7 @@
 		themePreference: ThemePreference;
 		searchInputRef?: HTMLInputElement;
 		fullWidth?: boolean;
+		onClose?: () => void;
 		onSearchChange: (value: string) => void;
 		onToggleExpand: (folderId: string) => void;
 		onSelectNote: (noteId: string) => void;
@@ -46,6 +47,7 @@
 		themePreference,
 		searchInputRef = $bindable(),
 		fullWidth = false,
+		onClose,
 		onSearchChange,
 		onToggleExpand,
 		onSelectNote,
@@ -222,6 +224,20 @@
 					<path d="M16.376 3.622a1 1 0 0 1 3.002 3.002L7.368 18.635a2 2 0 0 1-.855.506l-2.872.838a.5.5 0 0 1-.62-.62l.838-2.872a2 2 0 0 1 .506-.854z" />
 				</svg>
 			</button>
+			{#if onClose}
+				<div class="mx-1 h-4 w-px bg-[var(--notes-border)]" aria-hidden="true"></div>
+				<button
+					type="button"
+					onclick={onClose}
+					title="Close"
+					aria-label="Close folders menu"
+					class="rounded-lg p-1.5 text-[var(--notes-text-secondary)] transition hover:bg-[var(--notes-hover)] hover:text-[var(--notes-text)]"
+				>
+					<svg class="h-4.5 w-4.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+						<path d="M18 6 6 18M6 6l12 12" />
+					</svg>
+				</button>
+			{/if}
 		</div>
 	</div>
 

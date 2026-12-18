@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { untrack } from 'svelte';
+	import { onMount, tick, untrack } from 'svelte';
 	import type { EditorMode, FolderDTO, NoteDTO } from '#lib/types.ts';
 	import { daysRemainingInTrash, formatFullDate } from '#lib/dates.ts';
 	import {
@@ -71,18 +71,192 @@
 		return `blk-${nextBlockSeq}`;
 	}
 
+	const COLLAPSED_STORAGE_KEY = 'magpie-collapsed-headings';
+
 	let blocks = $state<LiveBlock[]>([]);
 	let activeBlockId = $state<string | null>(null);
 	let activeTextarea: HTMLTextAreaElement | undefined = $state();
+	let titleInputEl: HTMLInputElement | undefined = $state();
 	let moveModalOpen = $state(false);
+	let mobileActionsOpen = $state(false);
+	let mobileActionsEl: HTMLDivElement | undefined = $state();
+	let collapsedHeadingIds = $state<Set<string>>(new Set());
+	const collapsedIndicesByNote = new Map<string, Set<number>>();
+	let storageLoaded = false;
 	let syncedNoteId: string | null = null;
 	let lastEmittedContent = '';
+
+	function loadCollapsedStorage() {
+		if (storageLoaded) return;
+		storageLoaded = true;
+		try {
+			const raw = localStorage.getItem(COLLAPSED_STORAGE_KEY);
+			if (!raw) return;
+			const parsed = JSON.parse(raw) as Record<string, unknown>;
+			if (!parsed || typeof parsed !== 'object') return;
+			for (const [noteId, value] of Object.entries(parsed)) {
+				if (Array.isArray(value)) {
+					const nums = value.filter((v): v is number => typeof v === 'number' && Number.isInteger(v) && v >= 0);
+					if (nums.length > 0) {
+						collapsedIndicesByNote.set(noteId, new Set(nums));
+					}
+				}
+			}
+		} catch {
+			// ignore malformed storage
+		}
+	}
+
+	function saveCollapsedStorage() {
+		try {
+			const out: Record<string, number[]> = {};
+			for (const [noteId, set] of collapsedIndicesByNote.entries()) {
+				if (set.size > 0) {
+					out[noteId] = Array.from(set).sort((a, b) => a - b);
+				}
+			}
+			localStorage.setItem(COLLAPSED_STORAGE_KEY, JSON.stringify(out));
+		} catch {
+			// ignore storage errors
+		}
+	}
+
+	function restoreCollapsedForNote(noteId: string | null, noteBlocks: LiveBlock[]) {
+		const savedIndices = noteId ? collapsedIndicesByNote.get(noteId) : undefined;
+		const restored = new Set<string>();
+		if (savedIndices) {
+			for (const idx of savedIndices) {
+				const b = noteBlocks[idx];
+				if (b && b.kind === 'heading') restored.add(b.id);
+			}
+		}
+		collapsedHeadingIds = restored;
+	}
+
+	onMount(() => {
+		loadCollapsedStorage();
+		if (syncedNoteId && blocks.length > 0) {
+			restoreCollapsedForNote(syncedNoteId, blocks);
+		}
+	});
 
 	let isTrashed = $derived(Boolean(note?.deletedAt));
 	let isViewMode = $derived(mode === 'view');
 
 	let fullRenderedHtml = $derived(note ? renderMarkdown(note.content) : '');
 	let stats = $derived(note ? countWords(note.title, note.content) : { words: 0, chars: 0 });
+
+	function getHeadingLevel(block: LiveBlock): number | null {
+		if (block.kind !== 'heading') return null;
+		const match = block.raw.match(/^(#{1,6})\s+/);
+		return match ? match[1].length : null;
+	}
+
+	interface BlockDisplayMeta {
+		block: LiveBlock;
+		index: number;
+		headingLevel: number | null;
+		hasCollapsibleContent: boolean;
+		isCollapsed: boolean;
+		hidden: boolean;
+	}
+
+	let blockDisplayMeta = $derived.by((): BlockDisplayMeta[] => {
+		const meta: BlockDisplayMeta[] = [];
+		let collapsedLevel: number | null = null;
+
+		for (let i = 0; i < blocks.length; i++) {
+			const block = blocks[i];
+			const level = getHeadingLevel(block);
+
+			if (collapsedLevel !== null) {
+				if (level !== null && level <= collapsedLevel) {
+					collapsedLevel = null;
+				} else {
+					meta.push({
+						block,
+						index: i,
+						headingLevel: level,
+						hasCollapsibleContent: false,
+						isCollapsed: false,
+						hidden: true
+					});
+					continue;
+				}
+			}
+
+			let hasCollapsibleContent = false;
+			if (level !== null) {
+				for (let j = i + 1; j < blocks.length; j++) {
+					const nextLevel = getHeadingLevel(blocks[j]);
+					if (nextLevel !== null && nextLevel <= level) break;
+					if (blocks[j].raw.trim().length > 0) {
+						hasCollapsibleContent = true;
+						break;
+					}
+				}
+			}
+
+			const isCollapsed = level !== null && hasCollapsibleContent && collapsedHeadingIds.has(block.id);
+			if (isCollapsed) {
+				collapsedLevel = level;
+			}
+
+			meta.push({
+				block,
+				index: i,
+				headingLevel: level,
+				hasCollapsibleContent,
+				isCollapsed,
+				hidden: false
+			});
+		}
+
+		return meta;
+	});
+
+	function persistCollapsedForCurrentNote(nextSet: Set<string>, targetBlocks: LiveBlock[] = blocks) {
+		if (!note) return;
+		const indices = new Set<number>();
+		targetBlocks.forEach((b, idx) => {
+			if (nextSet.has(b.id) && b.kind === 'heading') indices.add(idx);
+		});
+		if (indices.size > 0) {
+			collapsedIndicesByNote.set(note.id, indices);
+		} else {
+			collapsedIndicesByNote.delete(note.id);
+		}
+		saveCollapsedStorage();
+	}
+
+	function toggleHeadingCollapse(blockId: string) {
+		const next = new Set(collapsedHeadingIds);
+		if (next.has(blockId)) {
+			next.delete(blockId);
+		} else {
+			next.add(blockId);
+		}
+		collapsedHeadingIds = next;
+		persistCollapsedForCurrentNote(next);
+
+		// If the currently focused block is now hidden inside the collapsed section, blur it
+		if (activeBlockId) {
+			queueMicrotask(() => {
+				const activeMeta = blockDisplayMeta.find((m) => m.block.id === activeBlockId);
+				if (activeMeta?.hidden) {
+					activeBlockId = null;
+				}
+			});
+		}
+	}
+
+	function expandHeading(blockId: string) {
+		if (!collapsedHeadingIds.has(blockId)) return;
+		const next = new Set(collapsedHeadingIds);
+		next.delete(blockId);
+		collapsedHeadingIds = next;
+		persistCollapsedForCurrentNote(next);
+	}
 
 	// Keep local live blocks synchronized when switching notes or receiving external content updates
 	$effect(() => {
@@ -95,6 +269,7 @@
 			if (!currentNote) {
 				blocks = [];
 				activeBlockId = null;
+				collapsedHeadingIds = new Set();
 				syncedNoteId = null;
 				lastEmittedContent = '';
 				return;
@@ -103,14 +278,18 @@
 			const noteChanged = noteId !== syncedNoteId;
 			if (noteChanged || noteContent !== lastEmittedContent) {
 				const parsed = parseMarkdownBlocks(noteContent);
-				blocks = parsed.map((b) => ({ id: makeBlockId(), raw: b.raw, kind: b.kind }));
+				const nextBlocks = parsed.map((b) => ({ id: makeBlockId(), raw: b.raw, kind: b.kind }));
+				blocks = nextBlocks;
 				lastEmittedContent = noteContent;
 				syncedNoteId = noteId;
 
 				if (noteChanged) {
+					loadCollapsedStorage();
+					restoreCollapsedForNote(noteId, nextBlocks);
+
 					// Auto-focus first block only for brand-new empty notes in edit mode
 					if (mode === 'edit' && !noteDeleted && !noteContent.trim()) {
-						activeBlockId = blocks[0]?.id ?? null;
+						activeBlockId = nextBlocks[0]?.id ?? null;
 					} else {
 						activeBlockId = null;
 					}
@@ -119,10 +298,12 @@
 		});
 	});
 
-	// Exit active block editor when entering View mode
+	// Exit active block editor when entering View mode, and close mobile actions menu on mode change
 	$effect(() => {
 		if (mode === 'view') {
 			activeBlockId = null;
+		} else {
+			mobileActionsOpen = false;
 		}
 	});
 
@@ -142,6 +323,9 @@
 
 	function commitBlocks(nextBlocks: LiveBlock[]) {
 		blocks = nextBlocks;
+		if (collapsedHeadingIds.size > 0) {
+			persistCollapsedForCurrentNote(collapsedHeadingIds, nextBlocks);
+		}
 		const serialized = serializeMarkdownBlocks(nextBlocks);
 		lastEmittedContent = serialized;
 		onContentChange(serialized);
@@ -203,22 +387,60 @@
 		focusBlock(block.id, 'end');
 	}
 
-	function handleViewModeClick(e: MouseEvent) {
-		if (!note || isTrashed) return;
+	function hasTextSelection(): boolean {
+		return Boolean(typeof window !== 'undefined' && window.getSelection()?.toString().length);
+	}
+
+	async function enterEditAtTitle() {
+		if (isTrashed || hasTextSelection()) return;
+		onModeChange('edit');
+		await tick();
+		titleInputEl?.focus();
+	}
+
+	async function enterEditAtBlock(e: MouseEvent, blockId: string) {
+		if (isTrashed) return;
 		const target = e.target;
 		if (target instanceof HTMLInputElement && target.type === 'checkbox') {
-			const idxAttr = target.dataset.lineIndex;
-			if (idxAttr !== undefined) {
-				const updated = toggleTaskLine(note.content, Number(idxAttr));
-				if (updated !== note.content) {
-					onContentChange(updated);
-				}
-			}
+			e.stopPropagation();
+			toggleTaskInBlock(blockId);
+			return;
 		}
+		if (target instanceof Element && target.closest('a, button, input')) {
+			return;
+		}
+		if (hasTextSelection()) return;
+		e.stopPropagation();
+		onModeChange('edit');
+		await tick();
+		focusBlock(blockId, 'end');
+	}
+
+	async function enterEditAtBottom(e: MouseEvent) {
+		if (isTrashed) return;
+		const target = e.target;
+		if (target instanceof Element && target.closest('a, button, input')) {
+			return;
+		}
+		if (hasTextSelection()) return;
+		onModeChange('edit');
+		await tick();
+		handleCanvasBottomClick();
 	}
 
 	function handleCanvasBottomClick() {
 		if (isViewMode || isTrashed || !note) return;
+		// If the bottom of the note is hidden under a collapsed heading, expand it first
+		const lastMeta = blockDisplayMeta[blockDisplayMeta.length - 1];
+		if (lastMeta?.hidden) {
+			for (let i = blockDisplayMeta.length - 1; i >= 0; i--) {
+				if (blockDisplayMeta[i].isCollapsed) {
+					expandHeading(blockDisplayMeta[i].block.id);
+					break;
+				}
+			}
+		}
+
 		const last = blocks[blocks.length - 1];
 		if (!last) {
 			const created: LiveBlock = { id: makeBlockId(), raw: '', kind: 'paragraph' };
@@ -299,23 +521,31 @@
 			return;
 		}
 
-		// ArrowUp at top line -> previous block
+		// ArrowUp at top line -> previous visible block
 		if (e.key === 'ArrowUp' && !e.shiftKey && !mod && index > 0) {
 			const beforeCursor = block.raw.slice(0, el.selectionStart);
 			if (!beforeCursor.includes('\n')) {
-				e.preventDefault();
-				focusBlock(blocks[index - 1].id, 'end');
-				return;
+				for (let prevIdx = index - 1; prevIdx >= 0; prevIdx--) {
+					if (!blockDisplayMeta[prevIdx]?.hidden) {
+						e.preventDefault();
+						focusBlock(blocks[prevIdx].id, 'end');
+						return;
+					}
+				}
 			}
 		}
 
-		// ArrowDown at bottom line -> next block
+		// ArrowDown at bottom line -> next visible block
 		if (e.key === 'ArrowDown' && !e.shiftKey && !mod && index < blocks.length - 1) {
 			const afterCursor = block.raw.slice(el.selectionEnd);
 			if (!afterCursor.includes('\n')) {
-				e.preventDefault();
-				focusBlock(blocks[index + 1].id, 'start');
-				return;
+				for (let nextIdx = index + 1; nextIdx < blocks.length; nextIdx++) {
+					if (!blockDisplayMeta[nextIdx]?.hidden) {
+						e.preventDefault();
+						focusBlock(blocks[nextIdx].id, 'start');
+						return;
+					}
+				}
 			}
 		}
 
@@ -419,6 +649,11 @@
 				raw: newRaw,
 				kind: classifyMarkdownBlock(newRaw)
 			};
+
+			// If pressing Enter on a collapsed heading, expand it so the new block is visible
+			if (collapsedHeadingIds.has(block.id)) {
+				expandHeading(block.id);
+			}
 
 			const nextBlocks = [
 				...blocks.slice(0, index),
@@ -698,9 +933,15 @@
 {/snippet}
 
 <svelte:window
+	onclick={(e) => {
+		if (mobileActionsOpen && mobileActionsEl && !mobileActionsEl.contains(e.target as Node)) {
+			mobileActionsOpen = false;
+		}
+	}}
 	onkeydown={(e) => {
-		if (moveModalOpen && e.key === 'Escape') {
-			moveModalOpen = false;
+		if (e.key === 'Escape') {
+			if (moveModalOpen) moveModalOpen = false;
+			if (mobileActionsOpen) mobileActionsOpen = false;
 		}
 	}}
 />
@@ -923,7 +1164,7 @@
 		</div>
 	{:else}
 		<!-- Unified Single-Pane Canvas (Live Preview Edit Mode OR Clean View Mode) -->
-		<div class="flex-1 overflow-y-auto px-6 py-6 md:px-12">
+		<div class="flex-1 overflow-y-auto px-9 py-6 md:px-14">
 			<div class="mx-auto flex min-h-full max-w-3xl flex-col">
 				<!-- Centered Apple Notes Metadata -->
 				<div
@@ -947,11 +1188,17 @@
 
 				<!-- Title -->
 				{#if isViewMode}
-					<h1 class="mb-5 text-2xl font-bold tracking-tight text-[var(--notes-text)] md:text-[1.75rem]">
+					<!-- svelte-ignore a11y_click_events_have_key_events -->
+					<!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
+					<h1
+						onclick={enterEditAtTitle}
+						class="mb-5 cursor-text text-2xl font-bold tracking-tight text-[var(--notes-text)] md:text-[1.75rem]"
+					>
 						{note.title.trim() || 'Untitled Note'}
 					</h1>
 				{:else}
 					<input
+						bind:this={titleInputEl}
 						type="text"
 						value={note.title}
 						oninput={(e) => onTitleChange(e.currentTarget.value)}
@@ -973,67 +1220,197 @@
 				{/if}
 
 				{#if isViewMode}
-					<!-- Clean Read/View Mode -->
+					<!-- Clean Read/View Mode: clicking any block or blank space below switches into Edit mode -->
 					<!-- svelte-ignore a11y_click_events_have_key_events -->
 					<!-- svelte-ignore a11y_no_static_element_interactions -->
 					<div
-						onclick={handleViewModeClick}
-						ondblclick={() => onModeChange('edit')}
-						class="notes-markdown flex-1 pb-24"
+						onclick={enterEditAtBottom}
+						class="flex flex-1 cursor-text flex-col pb-28"
 						aria-label="Note view mode"
 					>
-						{@html fullRenderedHtml}
+						{#if !note.content.trim()}
+							<div class="notes-markdown">
+								{@html fullRenderedHtml}
+							</div>
+						{:else}
+							{#each blockDisplayMeta as item (item.block.id)}
+								{#if !item.hidden}
+									<div class="{getBlockSpacingClass(item.index)}">
+										{#if item.headingLevel !== null}
+											<div class="group/heading relative">
+												{#if item.hasCollapsibleContent}
+													<button
+														type="button"
+														onclick={(e) => {
+															e.stopPropagation();
+															toggleHeadingCollapse(item.block.id);
+														}}
+														aria-expanded={!item.isCollapsed}
+														aria-label={item.isCollapsed ? 'Expand section' : 'Collapse section'}
+														class="absolute top-1/2 -left-7 flex h-6 w-6 -translate-y-1/2 items-center justify-center rounded-md transition hover:bg-[var(--notes-hover)] {item.isCollapsed
+															? 'text-[var(--notes-accent)] opacity-100'
+															: 'text-[var(--notes-text-muted)] opacity-55 hover:text-[var(--notes-text)] hover:opacity-100 group-hover/heading:opacity-100'}"
+													>
+														<svg
+															class="h-3.5 w-3.5 transition-transform duration-150 {item.isCollapsed
+																? ''
+																: 'rotate-90'}"
+															viewBox="0 0 24 24"
+															fill="none"
+															stroke="currentColor"
+															stroke-width="2.5"
+															stroke-linecap="round"
+															stroke-linejoin="round"
+														>
+															<path d="m9 18 6-6-6-6" />
+														</svg>
+													</button>
+												{/if}
+												<!-- svelte-ignore a11y_click_events_have_key_events -->
+												<!-- svelte-ignore a11y_no_static_element_interactions -->
+												<div
+													onclick={(e) => enterEditAtBlock(e, item.block.id)}
+													class="notes-markdown live-block-preview"
+												>
+													{@html renderSingleBlock(item.block.raw)}
+												</div>
+											</div>
+										{:else}
+											<!-- svelte-ignore a11y_click_events_have_key_events -->
+											<!-- svelte-ignore a11y_no_static_element_interactions -->
+											<div
+												onclick={(e) => enterEditAtBlock(e, item.block.id)}
+												class="notes-markdown live-block-preview"
+											>
+												{@html renderSingleBlock(item.block.raw)}
+											</div>
+										{/if}
+									</div>
+								{/if}
+							{/each}
+						{/if}
+
+						<!-- Blank space below the note in View mode (clicking enters Edit mode at the end) -->
+						<div class="min-h-36 flex-1" aria-hidden="true"></div>
 					</div>
 				{:else}
 					<!-- Unified Live-Preview Block Editor -->
 					<div class="flex flex-1 flex-col" aria-label="Live preview Markdown editor">
-						{#each blocks as block, index (block.id)}
-							{@const isActive = activeBlockId === block.id}
-							<div class="{getBlockSpacingClass(index)}">
-								{#if isActive}
-									<textarea
-										bind:this={activeTextarea}
-										use:resizeAction
-										rows={1}
-										value={block.raw}
-										oninput={(e) => updateBlockRaw(block.id, e.currentTarget.value)}
-										onkeydown={(e) => handleBlockKeydown(e, index)}
-										onpaste={(e) => handleBlockPaste(e, index)}
-										onblur={() => {
-											if (activeBlockId === block.id) {
-												activeBlockId = null;
-											}
-										}}
-										placeholder={blocks.length === 1
-											? 'Start writing in Markdown…'
-											: 'Type Markdown…'}
-										aria-label="Active Markdown block"
-										spellcheck="true"
-										class="block w-full resize-none overflow-hidden bg-transparent text-[var(--notes-text)] placeholder-[var(--notes-text-muted)] outline-none {getEditorTextClass(
-											block
-										)}"
-									></textarea>
-								{:else}
-									<!-- svelte-ignore a11y_click_events_have_key_events -->
-									<!-- svelte-ignore a11y_no_static_element_interactions -->
-									<div
-										onclick={(e) => handleBlockPreviewClick(e, block)}
-										class="notes-markdown live-block-preview cursor-text rounded-md transition-colors hover:bg-[var(--notes-hover)]/45 {block.raw.trim()
-											? ''
-											: 'text-[var(--notes-text-muted)]'}"
-									>
-										{#if block.raw.trim()}
-											{@html renderSingleBlock(block.raw)}
-										{:else if blocks.length === 1}
-											<p class="italic text-[var(--notes-text-muted)]">
-												Start writing in Markdown…
-											</p>
-										{:else}
-											<div class="h-6"></div>
-										{/if}
-									</div>
-								{/if}
-							</div>
+						{#each blockDisplayMeta as item (item.block.id)}
+							{#if !item.hidden}
+								{@const block = item.block}
+								{@const index = item.index}
+								{@const isActive = activeBlockId === block.id}
+								<div class="{getBlockSpacingClass(index)}">
+									{#if item.headingLevel !== null}
+										<div class="group/heading relative">
+											{#if item.hasCollapsibleContent}
+												<button
+													type="button"
+													onmousedown={(e) => e.preventDefault()}
+													onclick={(e) => {
+														e.stopPropagation();
+														toggleHeadingCollapse(block.id);
+													}}
+													aria-expanded={!item.isCollapsed}
+													aria-label={item.isCollapsed ? 'Expand section' : 'Collapse section'}
+													class="absolute top-1/2 -left-7 flex h-6 w-6 -translate-y-1/2 items-center justify-center rounded-md transition hover:bg-[var(--notes-hover)] {item.isCollapsed
+														? 'text-[var(--notes-accent)] opacity-100'
+														: 'text-[var(--notes-text-muted)] opacity-50 hover:text-[var(--notes-text)] hover:opacity-100 group-hover/heading:opacity-100'}"
+												>
+													<svg
+														class="h-3.5 w-3.5 transition-transform duration-150 {item.isCollapsed
+															? ''
+															: 'rotate-90'}"
+														viewBox="0 0 24 24"
+														fill="none"
+														stroke="currentColor"
+														stroke-width="2.5"
+														stroke-linecap="round"
+														stroke-linejoin="round"
+													>
+														<path d="m9 18 6-6-6-6" />
+													</svg>
+												</button>
+											{/if}
+
+											{#if isActive}
+												<textarea
+													bind:this={activeTextarea}
+													use:resizeAction
+													rows={1}
+													value={block.raw}
+													oninput={(e) => updateBlockRaw(block.id, e.currentTarget.value)}
+													onkeydown={(e) => handleBlockKeydown(e, index)}
+													onpaste={(e) => handleBlockPaste(e, index)}
+													onblur={() => {
+														if (activeBlockId === block.id) {
+															activeBlockId = null;
+														}
+													}}
+													placeholder="Heading"
+													aria-label="Active Markdown block"
+													spellcheck="true"
+													class="block w-full resize-none overflow-hidden bg-transparent text-[var(--notes-text)] placeholder-[var(--notes-text-muted)] outline-none {getEditorTextClass(
+														block
+													)}"
+												></textarea>
+											{:else}
+												<!-- svelte-ignore a11y_click_events_have_key_events -->
+												<!-- svelte-ignore a11y_no_static_element_interactions -->
+												<div
+													onclick={(e) => handleBlockPreviewClick(e, block)}
+													class="notes-markdown live-block-preview cursor-text rounded-md transition-colors hover:bg-[var(--notes-hover)]/45"
+												>
+													{@html renderSingleBlock(block.raw)}
+												</div>
+											{/if}
+										</div>
+									{:else if isActive}
+										<textarea
+											bind:this={activeTextarea}
+											use:resizeAction
+											rows={1}
+											value={block.raw}
+											oninput={(e) => updateBlockRaw(block.id, e.currentTarget.value)}
+											onkeydown={(e) => handleBlockKeydown(e, index)}
+											onpaste={(e) => handleBlockPaste(e, index)}
+											onblur={() => {
+												if (activeBlockId === block.id) {
+													activeBlockId = null;
+												}
+											}}
+											placeholder={blocks.length === 1
+												? 'Start writing in Markdown…'
+												: 'Type Markdown…'}
+											aria-label="Active Markdown block"
+											spellcheck="true"
+											class="block w-full resize-none overflow-hidden bg-transparent text-[var(--notes-text)] placeholder-[var(--notes-text-muted)] outline-none {getEditorTextClass(
+												block
+											)}"
+										></textarea>
+									{:else}
+										<!-- svelte-ignore a11y_click_events_have_key_events -->
+										<!-- svelte-ignore a11y_no_static_element_interactions -->
+										<div
+											onclick={(e) => handleBlockPreviewClick(e, block)}
+											class="notes-markdown live-block-preview cursor-text rounded-md transition-colors hover:bg-[var(--notes-hover)]/45 {block.raw.trim()
+												? ''
+												: 'text-[var(--notes-text-muted)]'}"
+										>
+											{#if block.raw.trim()}
+												{@html renderSingleBlock(block.raw)}
+											{:else if blocks.length === 1}
+												<p class="italic text-[var(--notes-text-muted)]">
+													Start writing in Markdown…
+												</p>
+											{:else}
+												<div class="h-6"></div>
+											{/if}
+										</div>
+									{/if}
+								</div>
+							{/if}
 						{/each}
 
 						<!-- Clickable empty canvas area below blocks -->
@@ -1115,144 +1492,185 @@
 			</svg>
 		</button>
 
-		<!-- Section 2: Center Floating Pill (Scrollable Markdown Actions in Edit Mode / Top-Bar Options in View Mode) -->
-		<div
-			class="pointer-events-auto flex h-12 min-w-0 flex-1 items-center overflow-hidden rounded-full border border-[var(--notes-border)] bg-[var(--notes-toolbar)] shadow-lg shadow-black/10 backdrop-blur-xl dark:shadow-black/50"
-		>
-			{#if !note}
-				<button
-					type="button"
-					onclick={onCreateNote}
-					class="flex h-full w-full items-center justify-center gap-2 px-4 text-sm font-semibold text-[var(--notes-accent)]"
+		<!-- Section 2: Center Floating Pill (Scrollable Markdown Actions in Edit Mode / Folder Name + Options Menu in View Mode) -->
+		<div bind:this={mobileActionsEl} class="pointer-events-auto relative min-w-0 flex-1">
+			{#if mobileActionsOpen && note && !isTrashed && isViewMode}
+				<div
+					class="absolute right-0 bottom-full left-0 z-30 mb-2.5 overflow-hidden rounded-2xl border border-[var(--notes-border)] bg-[var(--notes-editor)] p-1.5 shadow-2xl shadow-black/15 dark:shadow-black/55"
+					role="menu"
+					aria-label="Note options"
 				>
-					<svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
-						<path d="M12 5v14M5 12h14" />
-					</svg>
-					<span>New Note</span>
-				</button>
-			{:else if isTrashed}
-				<div class="flex h-full w-full items-center justify-around gap-1 px-2">
 					<button
 						type="button"
-						onclick={onRestore}
-						class="flex items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-semibold text-[var(--notes-accent)] active:bg-[var(--notes-hover)]"
+						role="menuitem"
+						onclick={() => {
+							mobileActionsOpen = false;
+							moveModalOpen = true;
+						}}
+						class="flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-left text-sm font-medium text-[var(--notes-text)] transition active:bg-[var(--notes-hover)]"
 					>
-						<svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-							<path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8" />
-							<path d="M3 3v5h5" />
+						<svg class="h-[18px] w-[18px] text-[var(--notes-text-secondary)]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+							<path d="M2 9V5a2 2 0 0 1 2-2h3.9a2 2 0 0 1 1.69.9l.81 1.2a2 2 0 0 0 1.67.9H20a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2v-1" />
+							<path d="M2 13h10" />
+							<path d="m9 16 3-3-3-3" />
 						</svg>
-						<span>Recover</span>
+						<span>Move to Folder</span>
 					</button>
-					<div class="h-5 w-px bg-[var(--notes-border)]"></div>
+
 					<button
 						type="button"
-						onclick={onPermanentDelete}
-						class="flex items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-semibold text-[var(--notes-danger)] active:bg-red-500/10"
-					>
-						<svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-							<path d="M3 6h18M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2m3 0v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6h14Z" />
-						</svg>
-						<span>Delete</span>
-					</button>
-				</div>
-			{:else if isViewMode}
-				<!-- View Mode Options: Current Folder Name, Move, Pin, Share, Delete -->
-				<div class="no-scrollbar flex h-full w-full items-center justify-between gap-1 overflow-x-auto px-2.5">
-					<div
-						class="flex min-w-0 shrink items-center gap-1.5 px-1.5 py-1.5 text-xs font-medium text-[var(--notes-text)] select-none"
+						role="menuitem"
+						onclick={() => {
+							mobileActionsOpen = false;
+							onTogglePin();
+						}}
+						class="flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-left text-sm font-medium text-[var(--notes-text)] transition active:bg-[var(--notes-hover)]"
 					>
 						<svg
-							class="h-4 w-4 shrink-0 text-[var(--notes-accent)]"
+							class="h-[18px] w-[18px] {note.isPinned
+								? 'text-[var(--notes-accent)]'
+								: 'text-[var(--notes-text-secondary)]'}"
 							viewBox="0 0 24 24"
-							fill="none"
+							fill={note.isPinned ? 'currentColor' : 'none'}
 							stroke="currentColor"
 							stroke-width="1.9"
 						>
-							<path
-								d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"
-							/>
+							<path d="M12 17v5M9 10.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H8a2 2 0 0 0 0 4 1 1 0 0 1 1 1z" />
 						</svg>
-						<span class="max-w-[92px] truncate">{currentFolderName}</span>
-					</div>
+						<span>{note.isPinned ? 'Unpin Note' : 'Pin Note'}</span>
+					</button>
 
-					<div class="flex shrink-0 items-center gap-0.5">
-						<button
-							type="button"
-							onclick={() => (moveModalOpen = true)}
-							aria-label="Move note to folder"
-							class="flex h-9 w-9 items-center justify-center rounded-full text-[var(--notes-text-secondary)] transition active:scale-95"
-						>
-							<svg class="h-[18px] w-[18px]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
-								<path d="M2 9V5a2 2 0 0 1 2-2h3.9a2 2 0 0 1 1.69.9l.81 1.2a2 2 0 0 0 1.67.9H20a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2v-1" />
-								<path d="M2 13h10" />
-								<path d="m9 16 3-3-3-3" />
-							</svg>
-						</button>
+					<button
+						type="button"
+						role="menuitem"
+						onclick={() => {
+							mobileActionsOpen = false;
+							void shareOrExportNote();
+						}}
+						class="flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-left text-sm font-medium text-[var(--notes-text)] transition active:bg-[var(--notes-hover)]"
+					>
+						<svg class="h-[18px] w-[18px] text-[var(--notes-text-secondary)]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+							<path d="M4 12v8a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-8" />
+							<polyline points="16 6 12 2 8 6" />
+							<line x1="12" x2="12" y1="2" y2="15" />
+						</svg>
+						<span>Share Note</span>
+					</button>
 
-						<button
-							type="button"
-							onclick={onTogglePin}
-							aria-label={note.isPinned ? 'Unpin note' : 'Pin note'}
-							class="flex h-9 w-9 items-center justify-center rounded-full transition active:scale-95 {note.isPinned
-								? 'text-[var(--notes-accent)]'
-								: 'text-[var(--notes-text-secondary)]'}"
-						>
-							<svg
-								class="h-[18px] w-[18px]"
-								viewBox="0 0 24 24"
-								fill={note.isPinned ? 'currentColor' : 'none'}
-								stroke="currentColor"
-								stroke-width="1.9"
-							>
-								<path d="M12 17v5M9 10.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H8a2 2 0 0 0 0 4 1 1 0 0 1 1 1z" />
-							</svg>
-						</button>
+					<div class="my-1 h-px bg-[var(--notes-border-subtle)]"></div>
 
-						<button
-							type="button"
-							onclick={shareOrExportNote}
-							aria-label="Share note"
-							class="flex h-9 w-9 items-center justify-center rounded-full text-[var(--notes-text-secondary)] transition active:scale-95"
-						>
-							<svg class="h-[18px] w-[18px]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
-								<path d="M4 12v8a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-8" />
-								<polyline points="16 6 12 2 8 6" />
-								<line x1="12" x2="12" y1="2" y2="15" />
-							</svg>
-						</button>
-
-						<button
-							type="button"
-							onclick={onDelete}
-							aria-label="Delete note"
-							class="flex h-9 w-9 items-center justify-center rounded-full text-[var(--notes-danger)] transition active:scale-95"
-						>
-							<svg class="h-[18px] w-[18px]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9">
-								<path d="M3 6h18M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2m3 0v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6h14Z" />
-							</svg>
-						</button>
-					</div>
-				</div>
-			{:else}
-				<!-- Edit Mode: Horizontally Scrollable Markdown Formatting Icons -->
-				<div
-					class="no-scrollbar flex h-full w-full items-center gap-0.5 overflow-x-auto px-2"
-					role="toolbar"
-					aria-label="Mobile Markdown formatting"
-				>
-					{#each flatFormatButtons as btn (btn.action)}
-						<button
-							type="button"
-							onmousedown={(e) => e.preventDefault()}
-							onclick={() => runFormat(btn.action)}
-							aria-label={btn.title}
-							class="flex h-10 w-10 shrink-0 items-center justify-center rounded-full text-[var(--notes-text-secondary)] transition active:scale-90 active:bg-[var(--notes-hover)] active:text-[var(--notes-text)]"
-						>
-							{@render formatIcon(btn.action)}
-						</button>
-					{/each}
+					<button
+						type="button"
+						role="menuitem"
+						onclick={() => {
+							mobileActionsOpen = false;
+							onDelete();
+						}}
+						class="flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-left text-sm font-medium text-[var(--notes-danger)] transition active:bg-red-500/10"
+					>
+						<svg class="h-[18px] w-[18px]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9">
+							<path d="M3 6h18M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2m3 0v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6h14Z" />
+						</svg>
+						<span>Delete Note</span>
+					</button>
 				</div>
 			{/if}
+
+			<div
+				class="flex h-12 w-full items-center overflow-hidden rounded-full border border-[var(--notes-border)] bg-[var(--notes-toolbar)] shadow-lg shadow-black/10 backdrop-blur-xl dark:shadow-black/50"
+			>
+				{#if !note}
+					<button
+						type="button"
+						onclick={onCreateNote}
+						class="flex h-full w-full items-center justify-center gap-2 px-4 text-sm font-semibold text-[var(--notes-accent)]"
+					>
+						<svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
+							<path d="M12 5v14M5 12h14" />
+						</svg>
+						<span>New Note</span>
+					</button>
+				{:else if isTrashed}
+					<div class="flex h-full w-full items-center justify-around gap-1 px-2">
+						<button
+							type="button"
+							onclick={onRestore}
+							class="flex items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-semibold text-[var(--notes-accent)] active:bg-[var(--notes-hover)]"
+						>
+							<svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+								<path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8" />
+								<path d="M3 3v5h5" />
+							</svg>
+							<span>Recover</span>
+						</button>
+						<div class="h-5 w-px bg-[var(--notes-border)]"></div>
+						<button
+							type="button"
+							onclick={onPermanentDelete}
+							class="flex items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-semibold text-[var(--notes-danger)] active:bg-red-500/10"
+						>
+							<svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+								<path d="M3 6h18M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2m3 0v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6h14Z" />
+							</svg>
+							<span>Delete</span>
+						</button>
+					</div>
+				{:else if isViewMode}
+					<!-- View Mode Pill: Current Folder Name + Options Menu Button -->
+					<div class="flex h-full w-full items-center justify-between gap-2 pr-1.5 pl-4">
+						<div class="flex min-w-0 flex-1 items-center gap-2.5 text-[15px] font-medium text-[var(--notes-text)] select-none">
+							<svg
+								class="h-5 w-5 shrink-0 text-[var(--notes-accent)]"
+								viewBox="0 0 24 24"
+								fill="none"
+								stroke="currentColor"
+								stroke-width="2"
+							>
+								<path
+									d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"
+								/>
+							</svg>
+							<span class="truncate">{currentFolderName}</span>
+						</div>
+
+						<button
+							type="button"
+							onclick={() => (mobileActionsOpen = !mobileActionsOpen)}
+							aria-expanded={mobileActionsOpen}
+							aria-haspopup="menu"
+							aria-label="Note options"
+							class="flex h-9 w-9 shrink-0 items-center justify-center rounded-full transition active:scale-95 {mobileActionsOpen
+								? 'bg-[var(--notes-hover)] text-[var(--notes-accent)]'
+								: 'text-[var(--notes-text-secondary)] hover:bg-[var(--notes-hover)]'}"
+						>
+							<svg class="h-5 w-5" viewBox="0 0 24 24" fill="currentColor">
+								<circle cx="5" cy="12" r="1.8" />
+								<circle cx="12" cy="12" r="1.8" />
+								<circle cx="19" cy="12" r="1.8" />
+							</svg>
+						</button>
+					</div>
+				{:else}
+					<!-- Edit Mode: Horizontally Scrollable Markdown Formatting Icons -->
+					<div
+						class="no-scrollbar flex h-full w-full items-center gap-0.5 overflow-x-auto px-2"
+						role="toolbar"
+						aria-label="Mobile Markdown formatting"
+					>
+						{#each flatFormatButtons as btn (btn.action)}
+							<button
+								type="button"
+								onmousedown={(e) => e.preventDefault()}
+								onclick={() => runFormat(btn.action)}
+								aria-label={btn.title}
+								class="flex h-10 w-10 shrink-0 items-center justify-center rounded-full text-[var(--notes-text-secondary)] transition active:scale-90 active:bg-[var(--notes-hover)] active:text-[var(--notes-text)]"
+							>
+								{@render formatIcon(btn.action)}
+							</button>
+						{/each}
+					</div>
+				{/if}
+			</div>
 		</div>
 
 		<!-- Section 3: Check Icon (exit Edit -> View Mode) OR Edit Icon (enter Edit Mode) -->
