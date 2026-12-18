@@ -943,10 +943,6 @@
 							Saved
 						{/if}
 					</span>
-					{#if isViewMode}
-						<span>·</span>
-						<span class="font-medium text-[var(--notes-accent)]">View Mode</span>
-					{/if}
 				</div>
 
 				<!-- Title -->

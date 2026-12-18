@@ -15,7 +15,10 @@
 	let searchQuery = $state('');
 	let editorMode = $state<EditorMode>('edit');
 	let sidebarOpen = $state(true);
+	let sidebarPeek = $state(false);
 	let mobileSidebarOpen = $state(false);
+	let peekContainerEl: HTMLDivElement | undefined = $state();
+	let peekCloseTimer: ReturnType<typeof setTimeout> | null = null;
 
 	let expandedIds = $state<Set<string>>(new Set());
 	let saveState = $state<'saved' | 'saving' | 'error'>('saved');
@@ -115,7 +118,7 @@
 				void flushPendingSave();
 			} else if (mod && e.key === '\\') {
 				e.preventDefault();
-				sidebarOpen = !sidebarOpen;
+				toggleDesktopSidebar();
 			}
 		};
 		window.addEventListener('keydown', handleGlobalKeydown);
@@ -133,6 +136,41 @@
 			window.removeEventListener('beforeunload', handleBeforeUnload);
 		};
 	});
+
+	function openSidebarPeek() {
+		if (peekCloseTimer) {
+			clearTimeout(peekCloseTimer);
+			peekCloseTimer = null;
+		}
+		if (!sidebarOpen) {
+			sidebarPeek = true;
+		}
+	}
+
+	function scheduleCloseSidebarPeek() {
+		if (peekCloseTimer) clearTimeout(peekCloseTimer);
+		peekCloseTimer = setTimeout(() => {
+			const activeEl = document.activeElement;
+			if (
+				peekContainerEl &&
+				activeEl instanceof HTMLElement &&
+				peekContainerEl.contains(activeEl) &&
+				(activeEl.tagName === 'INPUT' || activeEl.tagName === 'TEXTAREA')
+			) {
+				return;
+			}
+			sidebarPeek = false;
+		}, 180);
+	}
+
+	function toggleDesktopSidebar() {
+		if (peekCloseTimer) {
+			clearTimeout(peekCloseTimer);
+			peekCloseTimer = null;
+		}
+		sidebarPeek = false;
+		sidebarOpen = !sidebarOpen;
+	}
 
 	function showToast(message: string, undo?: () => void) {
 		if (toastTimer) clearTimeout(toastTimer);
@@ -547,6 +585,62 @@
 				onChangeTheme={applyTheme}
 			/>
 		</div>
+	{:else}
+		<!-- Invisible left-edge hover trigger when sidebar is closed -->
+		<div
+			onmouseenter={openSidebarPeek}
+			class="fixed top-0 bottom-0 left-0 z-30 hidden w-4 md:block"
+			aria-hidden="true"
+		></div>
+
+		<!-- Floating hover-to-peek sidebar -->
+		<!-- svelte-ignore a11y_no_static_element_interactions -->
+		<div
+			bind:this={peekContainerEl}
+			onmouseenter={openSidebarPeek}
+			onmouseleave={scheduleCloseSidebarPeek}
+			onfocusout={(e) => {
+				const nextFocused = e.relatedTarget as Node | null;
+				if (
+					sidebarPeek &&
+					peekContainerEl &&
+					!peekContainerEl.matches(':hover') &&
+					(!nextFocused || !peekContainerEl.contains(nextFocused))
+				) {
+					scheduleCloseSidebarPeek();
+				}
+			}}
+			class="fixed top-2 bottom-2 left-2 z-40 hidden overflow-hidden rounded-2xl border border-[var(--notes-border)] bg-[var(--notes-sidebar)] shadow-2xl shadow-black/15 transition-all duration-200 ease-out md:block dark:shadow-black/50 {sidebarPeek
+				? 'translate-x-0 opacity-100'
+				: 'pointer-events-none -translate-x-[calc(100%+16px)] opacity-0'}"
+		>
+			<Sidebar
+				user={data.user}
+				{folders}
+				{activeNotes}
+				{trashedNotes}
+				{folderNoteCounts}
+				{activeFolderId}
+				{selectedNoteId}
+				{expandedIds}
+				{searchQuery}
+				{themePreference}
+				bind:searchInputRef
+				onSearchChange={(q) => (searchQuery = q)}
+				onToggleExpand={handleToggleExpand}
+				onSelectNote={handleSelectNote}
+				onCreateNote={handleCreateNote}
+				onCreateFolder={handleCreateFolder}
+				onRenameFolder={handleRenameFolder}
+				onDeleteFolder={handleRequestDeleteFolder}
+				onTogglePinNote={handleTogglePin}
+				onDeleteNote={handleSoftDeleteNote}
+				onRestoreNote={handleRestoreNote}
+				onPermanentDeleteNote={handleRequestPermanentDelete}
+				onEmptyTrash={handleRequestEmptyTrash}
+				onChangeTheme={applyTheme}
+			/>
+		</div>
 	{/if}
 
 	<!-- Mobile Bottom Sheet Drawer -->
@@ -614,7 +708,7 @@
 			mode={editorMode}
 			{saveState}
 			{sidebarOpen}
-			onToggleSidebar={() => (sidebarOpen = !sidebarOpen)}
+			onToggleSidebar={toggleDesktopSidebar}
 			onOpenMobileSidebar={() => (mobileSidebarOpen = true)}
 			onModeChange={handleModeChange}
 			onTitleChange={handleTitleChange}
