@@ -1,5 +1,7 @@
 <script lang="ts">
 	import { onMount, untrack } from 'svelte';
+	import { fade, fly, scale } from 'svelte/transition';
+	import { cubicOut } from 'svelte/easing';
 	import type { PageData } from './$types';
 	import type { EditorMode, FolderDTO, NoteDTO, ThemePreference } from '#lib/types.ts';
 	import Sidebar from '#lib/components/Sidebar.svelte';
@@ -568,39 +570,44 @@
 </svelte:head>
 
 <div class="flex h-screen w-screen overflow-hidden bg-[var(--notes-editor)] text-[var(--notes-text)]">
-	<!-- Single Unified Desktop Sidebar -->
-	{#if sidebarOpen}
-		<div class="hidden h-full md:block">
-			<Sidebar
-				user={data.user}
-				{folders}
-				{activeNotes}
-				{trashedNotes}
-				{folderNoteCounts}
-				{activeFolderId}
-				{selectedNoteId}
-				{expandedIds}
-				{searchQuery}
-				{themePreference}
-				{vimEnabled}
-				bind:searchInputRef
-				onSearchChange={(q) => (searchQuery = q)}
-				onToggleExpand={handleToggleExpand}
-				onSelectNote={handleSelectNote}
-				onCreateNote={handleCreateNote}
-				onCreateFolder={handleCreateFolder}
-				onRenameFolder={handleRenameFolder}
-				onDeleteFolder={handleRequestDeleteFolder}
-				onTogglePinNote={handleTogglePin}
-				onDeleteNote={handleSoftDeleteNote}
-				onRestoreNote={handleRestoreNote}
-				onPermanentDeleteNote={handleRequestPermanentDelete}
-				onEmptyTrash={handleRequestEmptyTrash}
-				onChangeTheme={applyTheme}
-				onToggleVim={handleToggleVim}
-			/>
-		</div>
-	{:else}
+	<!-- Single Unified Desktop Sidebar (smooth animated collapse/expand) -->
+	<div
+		class="hidden h-full shrink-0 overflow-hidden transition-[width,opacity] duration-250 ease-[cubic-bezier(0.22,1,0.36,1)] md:block {sidebarOpen
+			? 'w-72 opacity-100 lg:w-80'
+			: 'pointer-events-none w-0 opacity-0'}"
+		aria-hidden={!sidebarOpen}
+	>
+		<Sidebar
+			user={data.user}
+			{folders}
+			{activeNotes}
+			{trashedNotes}
+			{folderNoteCounts}
+			{activeFolderId}
+			{selectedNoteId}
+			{expandedIds}
+			{searchQuery}
+			{themePreference}
+			{vimEnabled}
+			bind:searchInputRef
+			onSearchChange={(q) => (searchQuery = q)}
+			onToggleExpand={handleToggleExpand}
+			onSelectNote={handleSelectNote}
+			onCreateNote={handleCreateNote}
+			onCreateFolder={handleCreateFolder}
+			onRenameFolder={handleRenameFolder}
+			onDeleteFolder={handleRequestDeleteFolder}
+			onTogglePinNote={handleTogglePin}
+			onDeleteNote={handleSoftDeleteNote}
+			onRestoreNote={handleRestoreNote}
+			onPermanentDeleteNote={handleRequestPermanentDelete}
+			onEmptyTrash={handleRequestEmptyTrash}
+			onChangeTheme={applyTheme}
+			onToggleVim={handleToggleVim}
+		/>
+	</div>
+
+	{#if !sidebarOpen}
 		<!-- Invisible left-edge hover trigger when sidebar is closed -->
 		<div
 			onmouseenter={openSidebarPeek}
@@ -625,7 +632,7 @@
 					scheduleCloseSidebarPeek();
 				}
 			}}
-			class="fixed top-2 bottom-2 left-2 z-40 hidden overflow-hidden rounded-2xl border border-[var(--notes-border)] bg-[var(--notes-sidebar)] shadow-2xl shadow-black/15 transition-all duration-200 ease-out md:block dark:shadow-black/50 {sidebarPeek
+			class="fixed top-2 bottom-2 left-2 z-40 hidden overflow-hidden rounded-2xl border border-[var(--notes-border)] bg-[var(--notes-sidebar)] shadow-2xl shadow-black/15 transition-[transform,opacity] duration-250 ease-[cubic-bezier(0.22,1,0.36,1)] md:block dark:shadow-black/50 {sidebarPeek
 				? 'translate-x-0 opacity-100'
 				: 'pointer-events-none -translate-x-[calc(100%+16px)] opacity-0'}"
 		>
@@ -641,7 +648,6 @@
 				{searchQuery}
 				{themePreference}
 				{vimEnabled}
-				bind:searchInputRef
 				onSearchChange={(q) => (searchQuery = q)}
 				onToggleExpand={handleToggleExpand}
 				onSelectNote={handleSelectNote}
@@ -663,6 +669,7 @@
 	<!-- Mobile Full-Screen Sidebar View -->
 	{#if mobileSidebarOpen}
 		<div
+			transition:fly={{ y: 18, duration: 220, easing: cubicOut }}
 			class="fixed inset-0 z-40 flex h-dvh w-screen flex-col bg-[var(--notes-sidebar)] pt-[env(safe-area-inset-top)] pb-[env(safe-area-inset-bottom)] md:hidden"
 			role="dialog"
 			aria-modal="true"
@@ -732,12 +739,14 @@
 <!-- Confirmation Dialog -->
 {#if confirmModal}
 	<div
+		transition:fade={{ duration: 150 }}
 		class="fixed inset-0 z-50 flex items-center justify-center bg-black/45 p-4 backdrop-blur-[2px]"
 		role="dialog"
 		aria-modal="true"
 		aria-labelledby="confirm-dialog-title"
 	>
 		<div
+			transition:scale={{ start: 0.95, duration: 180, easing: cubicOut }}
 			class="w-full max-w-sm rounded-2xl border border-[var(--notes-border)] bg-[var(--notes-editor)] p-5 shadow-2xl"
 		>
 			<h3 id="confirm-dialog-title" class="text-base font-semibold text-[var(--notes-text)]">
@@ -782,6 +791,7 @@
 <!-- Floating Toast -->
 {#if toast}
 	<div
+		transition:fly={{ y: 12, duration: 180, easing: cubicOut }}
 		role="status"
 		class="fixed right-4 bottom-20 z-50 flex items-center gap-3 rounded-xl border border-[var(--notes-border)] bg-[var(--notes-editor)] px-4 py-2.5 text-sm shadow-lg md:right-5 md:bottom-5"
 	>

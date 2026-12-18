@@ -1,5 +1,7 @@
 <script lang="ts">
 	import { onMount, tick, untrack } from 'svelte';
+	import { fade, fly, scale } from 'svelte/transition';
+	import { cubicOut } from 'svelte/easing';
 	import type { EditorMode, FolderDTO, NoteDTO } from '#lib/types.ts';
 	import { daysRemainingInTrash, formatFullDate } from '#lib/dates.ts';
 	import {
@@ -399,17 +401,35 @@
 		]
 	];
 
-	let vimBadgeClass = $derived.by(() => {
+	let vimBadge = $derived.by(() => {
 		if (vimStatus === 'INSERT') {
-			return 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400';
+			return {
+				label: 'Insert',
+				pillClass:
+					'border-emerald-500/25 bg-emerald-500/12 text-emerald-700 dark:text-emerald-300',
+				dotClass: 'bg-emerald-500'
+			};
 		}
 		if (vimStatus === 'VISUAL' || vimStatus === 'V-LINE' || vimStatus === 'V-BLOCK') {
-			return 'bg-purple-500/15 text-purple-600 dark:text-purple-400';
+			return {
+				label:
+					vimStatus === 'V-LINE' ? 'V-Line' : vimStatus === 'V-BLOCK' ? 'V-Block' : 'Visual',
+				pillClass: 'border-purple-500/25 bg-purple-500/12 text-purple-700 dark:text-purple-300',
+				dotClass: 'bg-purple-500'
+			};
 		}
 		if (vimStatus === 'REPLACE') {
-			return 'bg-red-500/15 text-red-600 dark:text-red-400';
+			return {
+				label: 'Replace',
+				pillClass: 'border-red-500/25 bg-red-500/12 text-red-700 dark:text-red-300',
+				dotClass: 'bg-red-500'
+			};
 		}
-		return 'bg-[var(--notes-accent-soft)] text-[var(--notes-accent)]';
+		return {
+			label: 'Normal',
+			pillClass: 'border-amber-500/25 bg-amber-500/12 text-amber-700 dark:text-amber-300',
+			dotClass: 'bg-[var(--notes-accent)]'
+		};
 	});
 
 	const flatFormatButtons = formatGroups.flat();
@@ -887,6 +907,7 @@
 		<!-- Desktop Floating Bottom Markdown Actions Dock (only in Edit mode) -->
 		{#if !isViewMode}
 			<div
+				transition:fly={{ y: 14, duration: 200, easing: cubicOut }}
 				class="pointer-events-none absolute inset-x-0 bottom-5 z-20 hidden justify-center px-4 md:flex"
 			>
 				<div
@@ -896,10 +917,11 @@
 				>
 					{#if vimEnabled && vimStatus}
 						<span
-							class="inline-flex h-8 shrink-0 items-center rounded-xl px-2.5 font-mono text-[11px] font-bold tracking-wider select-none {vimBadgeClass}"
-							aria-label="Vim mode"
+							class="inline-flex h-9 min-w-[5.75rem] shrink-0 items-center justify-center gap-2 rounded-xl border px-3 text-[13px] font-semibold transition-colors select-none {vimBadge.pillClass}"
+							aria-label={`Vim ${vimBadge.label} mode`}
 						>
-							{vimStatus}
+							<span class="h-2 w-2 shrink-0 rounded-full {vimBadge.dotClass}"></span>
+							<span class="leading-none">{vimBadge.label}</span>
 						</span>
 						<div class="mx-1 h-6 w-px bg-[var(--notes-border)]" aria-hidden="true"></div>
 					{/if}
@@ -963,6 +985,7 @@
 		<div bind:this={mobileActionsEl} class="pointer-events-auto relative min-w-0 flex-1">
 			{#if mobileActionsOpen && note && !isTrashed && isViewMode}
 				<div
+					transition:fly={{ y: 8, duration: 170, easing: cubicOut }}
 					class="absolute right-0 bottom-full left-0 z-30 mb-2.5 overflow-hidden rounded-2xl border border-[var(--notes-border)] bg-[var(--notes-editor)] p-1.5 shadow-2xl shadow-black/15 dark:shadow-black/55"
 					role="menu"
 					aria-label="Note options"
@@ -1121,12 +1144,13 @@
 					<!-- Edit Mode: Optional Vim Mode Badge + Horizontally Scrollable Markdown Formatting Icons -->
 					<div class="flex h-full w-full items-center">
 						{#if vimEnabled && vimStatus}
-							<div class="flex shrink-0 items-center pl-2.5">
+							<div class="flex shrink-0 items-center pl-2">
 								<span
-									class="inline-flex items-center rounded-full px-2 py-0.5 font-mono text-[10px] font-bold tracking-wider select-none {vimBadgeClass}"
-									aria-label="Vim mode"
+									class="inline-flex h-8 min-w-[5.1rem] items-center justify-center gap-1.5 rounded-full border px-2.5 text-xs font-semibold transition-colors select-none {vimBadge.pillClass}"
+									aria-label={`Vim ${vimBadge.label} mode`}
 								>
-									{vimStatus}
+									<span class="h-1.5 w-1.5 shrink-0 rounded-full {vimBadge.dotClass}"></span>
+									<span class="leading-none">{vimBadge.label}</span>
 								</span>
 								<div class="ml-2 h-5 w-px bg-[var(--notes-border)]" aria-hidden="true"></div>
 							</div>
@@ -1204,6 +1228,7 @@
 	<!-- Move Note to Folder Modal -->
 	{#if moveModalOpen && note && !isTrashed}
 		<div
+			transition:fade={{ duration: 150 }}
 			class="fixed inset-0 z-50 flex items-end justify-center p-3 sm:items-center sm:p-4"
 			role="dialog"
 			aria-modal="true"
@@ -1217,6 +1242,7 @@
 				class="fixed inset-0 bg-black/45 backdrop-blur-[2px]"
 			></button>
 			<div
+				transition:scale={{ start: 0.95, duration: 180, easing: cubicOut }}
 				class="relative z-10 w-full max-w-sm overflow-hidden rounded-2xl border border-[var(--notes-border)] bg-[var(--notes-editor)] shadow-2xl"
 			>
 				<div class="flex items-center justify-between border-b border-[var(--notes-border-subtle)] px-4 py-3.5">

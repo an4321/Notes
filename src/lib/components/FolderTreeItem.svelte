@@ -1,4 +1,6 @@
 <script lang="ts">
+	import { slide } from 'svelte/transition';
+	import { cubicOut } from 'svelte/easing';
 	import type { FolderDTO, NoteDTO } from '#lib/types.ts';
 	import { formatShortDate } from '#lib/dates.ts';
 	import Self from './FolderTreeItem.svelte';
@@ -240,6 +242,7 @@
 	<!-- Expanded Children: Nested Subfolders + Notes inside this folder -->
 	{#if isExpanded}
 		<div
+			transition:slide={{ duration: 180, easing: cubicOut }}
 			role="group"
 			class="mt-0.5 ml-3.5 space-y-0.5 border-l border-black/[0.11] pl-2 dark:border-white/[0.13]"
 		>

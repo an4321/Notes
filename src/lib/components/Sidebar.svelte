@@ -1,5 +1,7 @@
 <script lang="ts">
 	import { enhance } from '$app/forms';
+	import { fly, slide } from 'svelte/transition';
+	import { cubicOut } from 'svelte/easing';
 	import type { FolderDTO, NoteDTO, ThemePreference, UserSummary } from '#lib/types.ts';
 	import { daysRemainingInTrash, formatShortDate } from '#lib/dates.ts';
 	import { stripMarkdown } from '#lib/markdown.ts';
@@ -325,6 +327,7 @@
 			<!-- Inline New Folder Form -->
 			{#if creatingFolder}
 				<form
+					transition:slide={{ duration: 160, easing: cubicOut }}
 					onsubmit={submitNewFolder}
 					class="mx-1 mb-2.5 rounded-lg border border-[var(--notes-border)] bg-[var(--notes-editor)] p-2 shadow-xs"
 				>
@@ -448,6 +451,7 @@
 
 				{#if trashExpanded}
 					<div
+						transition:slide={{ duration: 180, easing: cubicOut }}
 						class="mt-1 ml-3.5 space-y-0.5 border-l border-black/[0.11] pl-2 dark:border-white/[0.13]"
 					>
 						{#if trashedNotes.length === 0}
@@ -520,6 +524,7 @@
 	<div bind:this={userSectionEl} class="relative shrink-0 border-t border-[var(--notes-border)] p-2.5">
 		{#if userMenuOpen}
 			<div
+				transition:fly={{ y: 8, duration: 170, easing: cubicOut }}
 				class="absolute right-2.5 bottom-full left-2.5 z-30 mb-2 rounded-xl border border-[var(--notes-border)] bg-[var(--notes-editor)] p-2.5 shadow-xl shadow-black/10 dark:shadow-black/40"
 				role="menu"
 				aria-label="Account and appearance"
