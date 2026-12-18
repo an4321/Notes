@@ -326,3 +326,328 @@
 .no-scrollbar::-webkit-scrollbar {
 	display: none;
 }
+
+/* CodeMirror 6 — Apple Notes Live Preview & Vim Styling */
+.magpie-cm-host .cm-editor {
+	position: relative;
+	isolation: isolate;
+	background: transparent;
+	color: var(--notes-text);
+	font-family:
+		-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'SF Pro Display', 'Segoe UI', Roboto,
+		Helvetica, Arial, sans-serif;
+	font-size: 0.965rem;
+	line-height: 1.7;
+	margin-left: -1.75rem;
+	outline: none !important;
+}
+
+.magpie-cm-host .cm-editor.cm-focused {
+	outline: none !important;
+}
+
+.magpie-cm-host .cm-scroller {
+	overflow: visible;
+	font-family: inherit;
+	line-height: inherit;
+}
+
+.magpie-cm-host .cm-content {
+	padding: 0;
+	caret-color: var(--notes-accent);
+}
+
+.magpie-cm-host .cm-line {
+	padding: 1px 0;
+}
+
+.magpie-cm-host .cm-cursor,
+.magpie-cm-host .cm-dropCursor {
+	border-left-color: var(--notes-accent);
+	border-left-width: 2px;
+}
+
+.magpie-cm-host .cm-fat-cursor {
+	background: color-mix(in srgb, var(--notes-accent) 75%, transparent) !important;
+	color: #1c1c1e !important;
+}
+
+.magpie-cm-host .cm-selectionBackground,
+.magpie-cm-host .cm-editor.cm-focused > .cm-scroller > .cm-selectionLayer .cm-selectionBackground,
+.magpie-cm-host .cm-editor ::selection {
+	background-color: transparent !important;
+}
+
+.magpie-cm-host .cm-text-selection {
+	background-color: rgba(217, 155, 0, 0.28);
+	border-radius: 2px;
+}
+
+.dark .magpie-cm-host .cm-text-selection {
+	background-color: rgba(245, 194, 49, 0.3);
+}
+
+.magpie-cm-host .cm-placeholder {
+	color: var(--notes-text-muted);
+	font-style: italic;
+}
+
+/* Left-Gutter Heading Fold Chevrons (positioned outside text margin) */
+.magpie-cm-host .cm-gutters {
+	background: transparent;
+	border: none;
+	min-width: 1.75rem;
+	width: 1.75rem;
+	color: var(--notes-text-muted);
+}
+
+.magpie-cm-host .cm-heading-fold-gutter .cm-gutterElement {
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	padding: 0;
+}
+
+.magpie-cm-host .cm-heading-fold-btn {
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	width: 1.45rem;
+	height: 1.45rem;
+	border-radius: 0.375rem;
+	color: var(--notes-text-muted);
+	opacity: 0.55;
+	cursor: pointer;
+	transition:
+		opacity 140ms ease,
+		color 140ms ease,
+		background-color 140ms ease;
+}
+
+.magpie-cm-host .cm-heading-fold-btn svg {
+	transform: rotate(90deg);
+	transition: transform 150ms ease;
+}
+
+.magpie-cm-host .cm-heading-fold-btn:hover {
+	opacity: 1;
+	color: var(--notes-text);
+	background: var(--notes-hover);
+}
+
+.magpie-cm-host .cm-heading-fold-btn.is-collapsed {
+	opacity: 1;
+	color: var(--notes-accent);
+}
+
+.magpie-cm-host .cm-heading-fold-btn.is-collapsed svg {
+	transform: rotate(0deg);
+}
+
+/* Markdown Live Preview Typography inside CM6 */
+.magpie-cm-host .cm-md-heading {
+	letter-spacing: -0.02em;
+	padding-top: 0.35rem;
+	padding-bottom: 0.1rem;
+}
+
+.magpie-cm-host .cm-md-h1 {
+	font-size: 1.65rem;
+	font-weight: 700;
+	line-height: 1.3;
+}
+
+.magpie-cm-host .cm-md-h2 {
+	font-size: 1.32rem;
+	font-weight: 700;
+	line-height: 1.35;
+}
+
+.magpie-cm-host .cm-md-h3 {
+	font-size: 1.12rem;
+	font-weight: 650;
+	line-height: 1.4;
+}
+
+.magpie-cm-host .cm-md-h4,
+.magpie-cm-host .cm-md-h5,
+.magpie-cm-host .cm-md-h6 {
+	font-size: 1rem;
+	font-weight: 600;
+	line-height: 1.45;
+}
+
+.magpie-cm-host .cm-md-strong {
+	font-weight: 650;
+}
+
+.magpie-cm-host .cm-md-em {
+	font-style: italic;
+}
+
+.magpie-cm-host .cm-md-strike {
+	text-decoration: line-through;
+	color: var(--notes-text-muted);
+}
+
+.magpie-cm-host .cm-md-syntax {
+	color: var(--notes-text-muted);
+	font-weight: 400;
+}
+
+.magpie-cm-host .cm-md-inline-code {
+	font-family: 'SF Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+	font-size: 0.86em;
+	background: var(--notes-surface);
+	border: 1px solid var(--notes-border-subtle);
+	border-radius: 5px;
+	padding: 0.08rem 0.34rem;
+}
+
+.magpie-cm-host .cm-md-link {
+	color: var(--notes-accent);
+	text-decoration: underline;
+	text-underline-offset: 2px;
+	cursor: pointer;
+}
+
+.magpie-cm-host .cm-md-quote {
+	border-left: 3px solid var(--notes-accent);
+	padding-left: 0.9rem !important;
+	color: var(--notes-text-secondary);
+	font-style: italic;
+}
+
+.magpie-cm-host .cm-md-codeblock {
+	font-family: 'SF Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+	font-size: 0.84rem;
+	line-height: 1.55;
+	background: rgba(128, 128, 134, 0.085);
+	padding-left: 0.9rem !important;
+	padding-right: 0.9rem !important;
+	border-left: 1px solid var(--notes-border);
+	border-right: 1px solid var(--notes-border);
+}
+
+.dark .magpie-cm-host .cm-md-codeblock {
+	background: rgba(255, 255, 255, 0.055);
+}
+
+.magpie-cm-host .cm-md-codeblock-start {
+	border-top: 1px solid var(--notes-border);
+	border-top-left-radius: 10px;
+	border-top-right-radius: 10px;
+	padding-top: 0.45rem !important;
+}
+
+.magpie-cm-host .cm-md-codeblock-end {
+	border-bottom: 1px solid var(--notes-border);
+	border-bottom-left-radius: 10px;
+	border-bottom-right-radius: 10px;
+	padding-bottom: 0.45rem !important;
+}
+
+.magpie-cm-host .cm-md-fence-dim {
+	color: var(--notes-text-muted);
+	opacity: 0.45;
+	font-size: 0.78rem;
+}
+
+.magpie-cm-host .cm-md-table {
+	font-family: 'SF Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+	font-size: 0.86rem;
+}
+
+.magpie-cm-host .cm-md-table-header {
+	font-weight: 600;
+}
+
+.magpie-cm-host .cm-md-bullet {
+	color: var(--notes-accent);
+	font-weight: 700;
+	padding-right: 0.25rem;
+}
+
+.magpie-cm-host .cm-md-list-num {
+	color: var(--notes-text-secondary);
+	font-weight: 500;
+}
+
+.magpie-cm-host .cm-md-hr {
+	height: 1px;
+	background: var(--notes-border);
+	margin: 0.75rem 0;
+}
+
+.magpie-cm-host .cm-md-checkbox-wrap {
+	display: inline-flex;
+	align-items: center;
+	vertical-align: middle;
+	margin-right: 0.25rem;
+}
+
+.magpie-cm-host .cm-md-checkbox {
+	appearance: none;
+	-webkit-appearance: none;
+	width: 1.08rem;
+	height: 1.08rem;
+	border-radius: 9999px;
+	border: 1.75px solid var(--notes-text-muted);
+	background: transparent;
+	cursor: pointer;
+	display: inline-grid;
+	place-content: center;
+	transition:
+		background-color 140ms ease,
+		border-color 140ms ease;
+}
+
+.magpie-cm-host .cm-md-checkbox:hover {
+	border-color: var(--notes-accent);
+}
+
+.magpie-cm-host .cm-md-checkbox:checked {
+	background-color: var(--notes-accent);
+	border-color: var(--notes-accent);
+}
+
+.magpie-cm-host .cm-md-checkbox:checked::after {
+	content: '';
+	width: 0.32rem;
+	height: 0.56rem;
+	border: solid #ffffff;
+	border-width: 0 2px 2px 0;
+	transform: rotate(45deg) translate(-0.5px, -1px);
+}
+
+.dark .magpie-cm-host .cm-md-checkbox:checked::after {
+	border-color: #1c1c1e;
+}
+
+.magpie-cm-host .cm-md-task-done {
+	color: var(--notes-text-muted);
+	text-decoration: line-through;
+}
+
+/* Vim :ex / /search command panel styling */
+.magpie-cm-host .cm-panels {
+	background: var(--notes-surface);
+	color: var(--notes-text);
+	border-top: 1px solid var(--notes-border);
+	border-radius: 10px;
+	margin-top: 0.75rem;
+	margin-left: 1.75rem;
+	font-family: 'SF Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+	font-size: 0.82rem;
+}
+
+.magpie-cm-host .cm-vim-panel {
+	padding: 0.35rem 0.65rem;
+}
+
+.magpie-cm-host .cm-vim-panel input {
+	background: transparent;
+	color: var(--notes-text);
+	outline: none;
+	font-family: inherit;
+}

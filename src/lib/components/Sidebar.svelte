@@ -16,6 +16,7 @@
 		expandedIds: Set<string>;
 		searchQuery: string;
 		themePreference: ThemePreference;
+		vimEnabled: boolean;
 		searchInputRef?: HTMLInputElement;
 		fullWidth?: boolean;
 		onClose?: () => void;
@@ -32,6 +33,7 @@
 		onPermanentDeleteNote: (note: NoteDTO) => void;
 		onEmptyTrash: () => void;
 		onChangeTheme: (pref: ThemePreference) => void;
+		onToggleVim: () => void;
 	}
 
 	let {
@@ -45,6 +47,7 @@
 		expandedIds,
 		searchQuery,
 		themePreference,
+		vimEnabled,
 		searchInputRef = $bindable(),
 		fullWidth = false,
 		onClose,
@@ -60,7 +63,8 @@
 		onRestoreNote,
 		onPermanentDeleteNote,
 		onEmptyTrash,
-		onChangeTheme
+		onChangeTheme,
+		onToggleVim
 	}: Props = $props();
 
 	let creatingFolder = $state(false);
@@ -542,6 +546,33 @@
 						{/each}
 					</div>
 				</div>
+
+				<div class="my-2 h-px bg-[var(--notes-border-subtle)]"></div>
+
+				<!-- Vim Mode Toggle -->
+				<button
+					type="button"
+					role="switch"
+					aria-checked={vimEnabled}
+					onclick={onToggleVim}
+					class="flex w-full items-center justify-between gap-2 rounded-lg px-2 py-1.5 text-left text-xs font-medium text-[var(--notes-text)] transition hover:bg-[var(--notes-hover)]"
+				>
+					<span class="flex items-center gap-2">
+						<span class="font-mono text-[11px] font-bold text-[var(--notes-accent)]">VIM</span>
+						<span>Vim Mode</span>
+					</span>
+					<span
+						class="relative inline-flex h-4.5 w-8 shrink-0 items-center rounded-full transition-colors {vimEnabled
+							? 'bg-[var(--notes-accent)]'
+							: 'bg-black/15 dark:bg-white/20'}"
+					>
+						<span
+							class="inline-block h-3.5 w-3.5 rounded-full bg-white shadow-xs transition-transform {vimEnabled
+								? 'translate-x-4'
+								: 'translate-x-0.5'}"
+						></span>
+					</span>
+				</button>
 
 				<div class="my-2 h-px bg-[var(--notes-border-subtle)]"></div>
 

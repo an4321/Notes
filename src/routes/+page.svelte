@@ -23,8 +23,9 @@
 	let expandedIds = $state<Set<string>>(new Set());
 	let saveState = $state<'saved' | 'saving' | 'error'>('saved');
 
-	// Theme state
+	// Theme & editor preferences
 	let themePreference = $state<ThemePreference>('system');
+	let vimEnabled = $state(false);
 
 	// Toast notification (with optional undo)
 	let toast = $state<{ message: string; undo?: () => void } | null>(null);
@@ -92,6 +93,8 @@
 
 			const savedMode = localStorage.getItem('magpie-editor-mode') as EditorMode | null;
 			editorMode = savedMode === 'edit' || savedMode === 'view' ? savedMode : 'edit';
+
+			vimEnabled = localStorage.getItem('magpie-vim-mode') === 'true';
 		} catch {
 			// ignore storage errors
 		}
@@ -535,6 +538,16 @@
 		};
 	}
 
+	function handleToggleVim() {
+		vimEnabled = !vimEnabled;
+		try {
+			localStorage.setItem('magpie-vim-mode', String(vimEnabled));
+		} catch {
+			// ignore storage errors
+		}
+		showToast(vimEnabled ? 'Vim mode enabled' : 'Vim mode disabled');
+	}
+
 	function handleModeChange(next: EditorMode) {
 		if (next === 'view') {
 			void flushPendingSave();
@@ -569,6 +582,7 @@
 				{expandedIds}
 				{searchQuery}
 				{themePreference}
+				{vimEnabled}
 				bind:searchInputRef
 				onSearchChange={(q) => (searchQuery = q)}
 				onToggleExpand={handleToggleExpand}
@@ -583,6 +597,7 @@
 				onPermanentDeleteNote={handleRequestPermanentDelete}
 				onEmptyTrash={handleRequestEmptyTrash}
 				onChangeTheme={applyTheme}
+				onToggleVim={handleToggleVim}
 			/>
 		</div>
 	{:else}
@@ -625,6 +640,7 @@
 				{expandedIds}
 				{searchQuery}
 				{themePreference}
+				{vimEnabled}
 				bind:searchInputRef
 				onSearchChange={(q) => (searchQuery = q)}
 				onToggleExpand={handleToggleExpand}
@@ -639,6 +655,7 @@
 				onPermanentDeleteNote={handleRequestPermanentDelete}
 				onEmptyTrash={handleRequestEmptyTrash}
 				onChangeTheme={applyTheme}
+				onToggleVim={handleToggleVim}
 			/>
 		</div>
 	{/if}
@@ -663,6 +680,7 @@
 				{expandedIds}
 				{searchQuery}
 				{themePreference}
+				{vimEnabled}
 				fullWidth={true}
 				onClose={() => (mobileSidebarOpen = false)}
 				onSearchChange={(q) => (searchQuery = q)}
@@ -678,6 +696,7 @@
 				onPermanentDeleteNote={handleRequestPermanentDelete}
 				onEmptyTrash={handleRequestEmptyTrash}
 				onChangeTheme={applyTheme}
+				onToggleVim={handleToggleVim}
 			/>
 		</div>
 	{/if}
@@ -690,11 +709,16 @@
 			mode={editorMode}
 			{saveState}
 			{sidebarOpen}
+			{vimEnabled}
 			onToggleSidebar={toggleDesktopSidebar}
 			onOpenMobileSidebar={() => (mobileSidebarOpen = true)}
 			onModeChange={handleModeChange}
 			onTitleChange={handleTitleChange}
 			onContentChange={handleContentChange}
+			onSaveNow={() => {
+				void flushPendingSave();
+				showToast('Saved');
+			}}
 			onMoveFolder={handleMoveFolder}
 			onTogglePin={() => selectedNote && handleTogglePin(selectedNote)}
 			onDelete={() => selectedNote && handleSoftDeleteNote(selectedNote)}

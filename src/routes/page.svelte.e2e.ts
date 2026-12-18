@@ -36,20 +36,12 @@ test('full Apple Notes workflow: auth, nested folders, markdown preview, trash r
 	await page.getByRole('button', { name: 'Add', exact: true }).click();
 	await expect(page.getByRole('tree', { name: 'Folders' }).getByText('Projects')).toBeVisible();
 
-	// 4. Create a note in Projects, write Markdown with live preview, and switch to View Mode via Checkmark icon
+	// 4. Create a note in Projects, write Markdown in CodeMirror 6 live preview, and switch to View Mode via Checkmark icon
 	await page.getByRole('button', { name: 'Create new note' }).click();
 	await page.getByLabel('Note title').fill('Sprint Plan');
-	const activeBlock = page.getByLabel('Active Markdown block');
-	await activeBlock.fill('## Goals');
-	await activeBlock.press('Enter');
-
-	// Heading immediately snaps into live preview as cursor moves to next block
-	const liveEditor = page.getByLabel('Live preview Markdown editor');
-	await expect(liveEditor.getByRole('heading', { name: 'Goals' })).toBeVisible();
-
-	await page.getByLabel('Active Markdown block').fill('- [ ] Ship live preview');
-	await page.getByLabel('Active Markdown block').press('Enter');
-	await page.getByLabel('Active Markdown block').fill('- [ ] Test dark mode');
+	const cmContent = page.locator('.cm-content');
+	await cmContent.click();
+	await page.keyboard.type('## Goals\n- [ ] Ship live preview\n- [ ] Test dark mode');
 
 	// Click checkmark icon to open clean View Mode
 	await page.getByRole('button', { name: 'Done editing (open view mode)' }).click();

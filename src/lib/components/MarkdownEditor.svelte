@@ -3,28 +3,21 @@
 	import type { EditorMode, FolderDTO, NoteDTO } from '#lib/types.ts';
 	import { daysRemainingInTrash, formatFullDate } from '#lib/dates.ts';
 	import {
-		applyFormatToValue,
-		classifyMarkdownBlock,
 		countWords,
 		parseMarkdownBlocks,
 		renderMarkdown,
 		renderSingleBlock,
 		serializeMarkdownBlocks,
 		toggleTaskLine,
-		type BlockKind,
-		type FormatAction
+		type FormatAction,
+		type ParsedBlock
 	} from '#lib/markdown.ts';
+	import CodeMirrorEditor from './CodeMirrorEditor.svelte';
 
 	interface FlatFolderOption {
 		id: string;
 		name: string;
 		depth: number;
-	}
-
-	interface LiveBlock {
-		id: string;
-		raw: string;
-		kind: BlockKind;
 	}
 
 	interface Props {
@@ -33,11 +26,13 @@
 		mode: EditorMode;
 		saveState: 'saved' | 'saving' | 'error';
 		sidebarOpen: boolean;
+		vimEnabled: boolean;
 		onToggleSidebar: () => void;
 		onOpenMobileSidebar: () => void;
 		onModeChange: (mode: EditorMode) => void;
 		onTitleChange: (title: string) => void;
 		onContentChange: (content: string) => void;
+		onSaveNow: () => void;
 		onMoveFolder: (folderId: string) => void;
 		onTogglePin: () => void;
 		onDelete: () => void;
@@ -52,11 +47,13 @@
 		mode,
 		saveState,
 		sidebarOpen,
+		vimEnabled,
 		onToggleSidebar,
 		onOpenMobileSidebar,
 		onModeChange,
 		onTitleChange,
 		onContentChange,
+		onSaveNow,
 		onMoveFolder,
 		onTogglePin,
 		onDelete,
@@ -65,26 +62,26 @@
 		onCreateNote
 	}: Props = $props();
 
-	let nextBlockSeq = 0;
-	function makeBlockId(): string {
-		nextBlockSeq += 1;
-		return `blk-${nextBlockSeq}`;
-	}
-
 	const COLLAPSED_STORAGE_KEY = 'magpie-collapsed-headings';
 
-	let blocks = $state<LiveBlock[]>([]);
-	let activeBlockId = $state<string | null>(null);
-	let activeTextarea: HTMLTextAreaElement | undefined = $state();
+	let cmEditorRef: CodeMirrorEditor | undefined = $state();
 	let titleInputEl: HTMLInputElement | undefined = $state();
 	let moveModalOpen = $state(false);
 	let mobileActionsOpen = $state(false);
 	let mobileActionsEl: HTMLDivElement | undefined = $state();
-	let collapsedHeadingIds = $state<Set<string>>(new Set());
-	const collapsedIndicesByNote = new Map<string, Set<number>>();
+	let vimStatus = $state('NORMAL');
+
+	let collapsedHeadingIndices = $state<Set<number>>(new Set());
+	const collapsedByNote = new Map<string, Set<number>>();
 	let storageLoaded = false;
-	let syncedNoteId: string | null = null;
-	let lastEmittedContent = '';
+	let loadedNoteId: string | null = null;
+
+	let isTrashed = $derived(Boolean(note?.deletedAt));
+	let isViewMode = $derived(mode === 'view');
+
+	let fullRenderedHtml = $derived(note ? renderMarkdown(note.content) : '');
+	let stats = $derived(note ? countWords(note.title, note.content) : { words: 0, chars: 0 });
+	let viewBlocks = $derived<ParsedBlock[]>(note ? parseMarkdownBlocks(note.content) : []);
 
 	function loadCollapsedStorage() {
 		if (storageLoaded) return;
@@ -96,9 +93,11 @@
 			if (!parsed || typeof parsed !== 'object') return;
 			for (const [noteId, value] of Object.entries(parsed)) {
 				if (Array.isArray(value)) {
-					const nums = value.filter((v): v is number => typeof v === 'number' && Number.isInteger(v) && v >= 0);
+					const nums = value.filter(
+						(v): v is number => typeof v === 'number' && Number.isInteger(v) && v >= 0
+					);
 					if (nums.length > 0) {
-						collapsedIndicesByNote.set(noteId, new Set(nums));
+						collapsedByNote.set(noteId, new Set(nums));
 					}
 				}
 			}
@@ -110,7 +109,7 @@
 	function saveCollapsedStorage() {
 		try {
 			const out: Record<string, number[]> = {};
-			for (const [noteId, set] of collapsedIndicesByNote.entries()) {
+			for (const [noteId, set] of collapsedByNote.entries()) {
 				if (set.size > 0) {
 					out[noteId] = Array.from(set).sort((a, b) => a - b);
 				}
@@ -121,53 +120,80 @@
 		}
 	}
 
-	function restoreCollapsedForNote(noteId: string | null, noteBlocks: LiveBlock[]) {
-		const savedIndices = noteId ? collapsedIndicesByNote.get(noteId) : undefined;
-		const restored = new Set<string>();
-		if (savedIndices) {
-			for (const idx of savedIndices) {
-				const b = noteBlocks[idx];
-				if (b && b.kind === 'heading') restored.add(b.id);
+	function handleCollapsedChange(nextIndices: Set<number>) {
+		const copy = new Set(nextIndices);
+		collapsedHeadingIndices = copy;
+		if (note) {
+			if (copy.size > 0) {
+				collapsedByNote.set(note.id, copy);
+			} else {
+				collapsedByNote.delete(note.id);
 			}
+			saveCollapsedStorage();
 		}
-		collapsedHeadingIds = restored;
+	}
+
+	function toggleViewHeadingCollapse(headingIndex: number) {
+		const next = new Set(collapsedHeadingIndices);
+		if (next.has(headingIndex)) {
+			next.delete(headingIndex);
+		} else {
+			next.add(headingIndex);
+		}
+		handleCollapsedChange(next);
 	}
 
 	onMount(() => {
 		loadCollapsedStorage();
-		if (syncedNoteId && blocks.length > 0) {
-			restoreCollapsedForNote(syncedNoteId, blocks);
+		if (note) {
+			collapsedHeadingIndices = new Set(collapsedByNote.get(note.id) ?? []);
 		}
 	});
 
-	let isTrashed = $derived(Boolean(note?.deletedAt));
-	let isViewMode = $derived(mode === 'view');
+	// Sync collapsed heading indices when switching notes
+	$effect(() => {
+		const noteId = note?.id ?? null;
+		untrack(() => {
+			if (noteId === loadedNoteId) return;
+			loadedNoteId = noteId;
+			loadCollapsedStorage();
+			collapsedHeadingIndices = noteId ? new Set(collapsedByNote.get(noteId) ?? []) : new Set();
+			mobileActionsOpen = false;
+		});
+	});
 
-	let fullRenderedHtml = $derived(note ? renderMarkdown(note.content) : '');
-	let stats = $derived(note ? countWords(note.title, note.content) : { words: 0, chars: 0 });
+	// Close mobile actions popover when leaving View mode
+	$effect(() => {
+		if (mode !== 'view') {
+			mobileActionsOpen = false;
+		}
+	});
 
-	function getHeadingLevel(block: LiveBlock): number | null {
+	function getHeadingLevel(block: ParsedBlock): number | null {
 		if (block.kind !== 'heading') return null;
 		const match = block.raw.match(/^(#{1,6})\s+/);
 		return match ? match[1].length : null;
 	}
 
-	interface BlockDisplayMeta {
-		block: LiveBlock;
+	interface ViewBlockMeta {
+		block: ParsedBlock;
 		index: number;
 		headingLevel: number | null;
+		headingIndex: number | null;
 		hasCollapsibleContent: boolean;
 		isCollapsed: boolean;
 		hidden: boolean;
 	}
 
-	let blockDisplayMeta = $derived.by((): BlockDisplayMeta[] => {
-		const meta: BlockDisplayMeta[] = [];
+	let viewBlockMeta = $derived.by((): ViewBlockMeta[] => {
+		const meta: ViewBlockMeta[] = [];
 		let collapsedLevel: number | null = null;
+		let headingCounter = 0;
 
-		for (let i = 0; i < blocks.length; i++) {
-			const block = blocks[i];
+		for (let i = 0; i < viewBlocks.length; i++) {
+			const block = viewBlocks[i];
 			const level = getHeadingLevel(block);
+			const hIdx = level !== null ? headingCounter++ : null;
 
 			if (collapsedLevel !== null) {
 				if (level !== null && level <= collapsedLevel) {
@@ -177,6 +203,7 @@
 						block,
 						index: i,
 						headingLevel: level,
+						headingIndex: hIdx,
 						hasCollapsibleContent: false,
 						isCollapsed: false,
 						hidden: true
@@ -187,17 +214,18 @@
 
 			let hasCollapsibleContent = false;
 			if (level !== null) {
-				for (let j = i + 1; j < blocks.length; j++) {
-					const nextLevel = getHeadingLevel(blocks[j]);
+				for (let j = i + 1; j < viewBlocks.length; j++) {
+					const nextLevel = getHeadingLevel(viewBlocks[j]);
 					if (nextLevel !== null && nextLevel <= level) break;
-					if (blocks[j].raw.trim().length > 0) {
+					if (viewBlocks[j].raw.trim().length > 0) {
 						hasCollapsibleContent = true;
 						break;
 					}
 				}
 			}
 
-			const isCollapsed = level !== null && hasCollapsibleContent && collapsedHeadingIds.has(block.id);
+			const isCollapsed =
+				hIdx !== null && hasCollapsibleContent && collapsedHeadingIndices.has(hIdx);
 			if (isCollapsed) {
 				collapsedLevel = level;
 			}
@@ -206,6 +234,7 @@
 				block,
 				index: i,
 				headingLevel: level,
+				headingIndex: hIdx,
 				hasCollapsibleContent,
 				isCollapsed,
 				hidden: false
@@ -215,176 +244,25 @@
 		return meta;
 	});
 
-	function persistCollapsedForCurrentNote(nextSet: Set<string>, targetBlocks: LiveBlock[] = blocks) {
-		if (!note) return;
-		const indices = new Set<number>();
-		targetBlocks.forEach((b, idx) => {
-			if (nextSet.has(b.id) && b.kind === 'heading') indices.add(idx);
-		});
-		if (indices.size > 0) {
-			collapsedIndicesByNote.set(note.id, indices);
-		} else {
-			collapsedIndicesByNote.delete(note.id);
-		}
-		saveCollapsedStorage();
-	}
-
-	function toggleHeadingCollapse(blockId: string) {
-		const next = new Set(collapsedHeadingIds);
-		if (next.has(blockId)) {
-			next.delete(blockId);
-		} else {
-			next.add(blockId);
-		}
-		collapsedHeadingIds = next;
-		persistCollapsedForCurrentNote(next);
-
-		// If the currently focused block is now hidden inside the collapsed section, blur it
-		if (activeBlockId) {
-			queueMicrotask(() => {
-				const activeMeta = blockDisplayMeta.find((m) => m.block.id === activeBlockId);
-				if (activeMeta?.hidden) {
-					activeBlockId = null;
-				}
-			});
-		}
-	}
-
-	function expandHeading(blockId: string) {
-		if (!collapsedHeadingIds.has(blockId)) return;
-		const next = new Set(collapsedHeadingIds);
-		next.delete(blockId);
-		collapsedHeadingIds = next;
-		persistCollapsedForCurrentNote(next);
-	}
-
-	// Keep local live blocks synchronized when switching notes or receiving external content updates
-	$effect(() => {
-		const currentNote = note;
-		const noteId = currentNote?.id ?? null;
-		const noteContent = currentNote?.content ?? '';
-		const noteDeleted = Boolean(currentNote?.deletedAt);
-
-		untrack(() => {
-			if (!currentNote) {
-				blocks = [];
-				activeBlockId = null;
-				collapsedHeadingIds = new Set();
-				syncedNoteId = null;
-				lastEmittedContent = '';
-				return;
-			}
-
-			const noteChanged = noteId !== syncedNoteId;
-			if (noteChanged || noteContent !== lastEmittedContent) {
-				const parsed = parseMarkdownBlocks(noteContent);
-				const nextBlocks = parsed.map((b) => ({ id: makeBlockId(), raw: b.raw, kind: b.kind }));
-				blocks = nextBlocks;
-				lastEmittedContent = noteContent;
-				syncedNoteId = noteId;
-
-				if (noteChanged) {
-					loadCollapsedStorage();
-					restoreCollapsedForNote(noteId, nextBlocks);
-
-					// Auto-focus first block only for brand-new empty notes in edit mode
-					if (mode === 'edit' && !noteDeleted && !noteContent.trim()) {
-						activeBlockId = nextBlocks[0]?.id ?? null;
-					} else {
-						activeBlockId = null;
-					}
-				}
-			}
-		});
-	});
-
-	// Exit active block editor when entering View mode, and close mobile actions menu on mode change
-	$effect(() => {
-		if (mode === 'view') {
-			activeBlockId = null;
-		} else {
-			mobileActionsOpen = false;
-		}
-	});
-
-	function autoResize(el: HTMLTextAreaElement) {
-		el.style.height = '0px';
-		el.style.height = `${Math.max(28, el.scrollHeight)}px`;
-	}
-
-	function resizeAction(el: HTMLTextAreaElement) {
-		autoResize(el);
-		return {
-			update() {
-				autoResize(el);
-			}
-		};
-	}
-
-	function commitBlocks(nextBlocks: LiveBlock[]) {
-		blocks = nextBlocks;
-		if (collapsedHeadingIds.size > 0) {
-			persistCollapsedForCurrentNote(collapsedHeadingIds, nextBlocks);
-		}
-		const serialized = serializeMarkdownBlocks(nextBlocks);
-		lastEmittedContent = serialized;
-		onContentChange(serialized);
-	}
-
-	function focusBlock(blockId: string, cursor: 'start' | 'end' | number = 'end') {
-		if (isViewMode || isTrashed) return;
-		activeBlockId = blockId;
-		queueMicrotask(() => {
-			const el = activeTextarea;
-			if (!el) return;
-			el.focus();
-			autoResize(el);
-			const len = el.value.length;
-			const pos = cursor === 'start' ? 0 : cursor === 'end' ? len : Math.max(0, Math.min(len, cursor));
-			el.setSelectionRange(pos, pos);
-		});
-	}
-
-	function updateBlockRaw(blockId: string, raw: string) {
-		const nextBlocks = blocks.map((b) =>
-			b.id === blockId ? { ...b, raw, kind: classifyMarkdownBlock(raw) } : b
-		);
-		commitBlocks(nextBlocks);
-		queueMicrotask(() => {
-			if (activeTextarea) autoResize(activeTextarea);
-		});
-	}
-
-	function toggleTaskInBlock(blockId: string) {
+	function toggleViewTask(blockIndex: number) {
 		if (!note || isTrashed) return;
-		const nextBlocks = blocks.map((b) => {
-			if (b.id !== blockId) return b;
-			const toggled = toggleTaskLine(b.raw, 0);
-			return { ...b, raw: toggled, kind: classifyMarkdownBlock(toggled) };
-		});
-		commitBlocks(nextBlocks);
+		const nextBlocks = viewBlocks.map((b, idx) =>
+			idx === blockIndex ? { ...b, raw: toggleTaskLine(b.raw, 0) } : b
+		);
+		onContentChange(serializeMarkdownBlocks(nextBlocks));
 	}
 
-	function handleBlockPreviewClick(e: MouseEvent, block: LiveBlock) {
-		if (isViewMode || isTrashed) return;
-		const target = e.target;
-
-		// Clicking a checkbox toggles it live without revealing raw markdown
-		if (target instanceof HTMLInputElement && target.type === 'checkbox') {
-			e.stopPropagation();
-			toggleTaskInBlock(block.id);
-			return;
-		}
-
-		// Ctrl/Cmd+Click on a link opens the link rather than editing
-		if (target instanceof HTMLAnchorElement && (e.metaKey || e.ctrlKey)) {
-			return;
-		}
-		if (target instanceof HTMLAnchorElement) {
-			e.preventDefault();
-		}
-
-		focusBlock(block.id, 'end');
+	function getViewBlockSpacingClass(index: number): string {
+		if (index === 0) return '';
+		const prev = viewBlocks[index - 1];
+		const curr = viewBlocks[index];
+		const compactPair =
+			(curr.kind === 'task' && prev.kind === 'task') ||
+			(curr.kind === 'bullet' && prev.kind === 'bullet') ||
+			(curr.kind === 'ordered' && prev.kind === 'ordered');
+		if (compactPair) return 'mt-0.5';
+		if (curr.kind === 'heading') return 'mt-4';
+		return 'mt-2.5';
 	}
 
 	function hasTextSelection(): boolean {
@@ -398,12 +276,12 @@
 		titleInputEl?.focus();
 	}
 
-	async function enterEditAtBlock(e: MouseEvent, blockId: string) {
+	async function enterEditAtBlock(e: MouseEvent, blockIndex: number, blockRaw: string) {
 		if (isTrashed) return;
 		const target = e.target;
 		if (target instanceof HTMLInputElement && target.type === 'checkbox') {
 			e.stopPropagation();
-			toggleTaskInBlock(blockId);
+			toggleViewTask(blockIndex);
 			return;
 		}
 		if (target instanceof Element && target.closest('a, button, input')) {
@@ -413,7 +291,7 @@
 		e.stopPropagation();
 		onModeChange('edit');
 		await tick();
-		focusBlock(blockId, 'end');
+		cmEditorRef?.focus({ searchRaw: blockRaw });
 	}
 
 	async function enterEditAtBottom(e: MouseEvent) {
@@ -425,336 +303,16 @@
 		if (hasTextSelection()) return;
 		onModeChange('edit');
 		await tick();
-		handleCanvasBottomClick();
+		cmEditorRef?.focus('end');
 	}
 
-	function handleCanvasBottomClick() {
-		if (isViewMode || isTrashed || !note) return;
-		// If the bottom of the note is hidden under a collapsed heading, expand it first
-		const lastMeta = blockDisplayMeta[blockDisplayMeta.length - 1];
-		if (lastMeta?.hidden) {
-			for (let i = blockDisplayMeta.length - 1; i >= 0; i--) {
-				if (blockDisplayMeta[i].isCollapsed) {
-					expandHeading(blockDisplayMeta[i].block.id);
-					break;
-				}
-			}
-		}
-
-		const last = blocks[blocks.length - 1];
-		if (!last) {
-			const created: LiveBlock = { id: makeBlockId(), raw: '', kind: 'paragraph' };
-			commitBlocks([created]);
-			focusBlock(created.id, 'start');
-			return;
-		}
-		if (!last.raw.trim()) {
-			focusBlock(last.id, 'end');
-			return;
-		}
-		const created: LiveBlock = { id: makeBlockId(), raw: '', kind: 'paragraph' };
-		commitBlocks([...blocks, created]);
-		focusBlock(created.id, 'start');
-	}
-
-	function handleBlockPaste(e: ClipboardEvent, index: number) {
-		const block = blocks[index];
-		if (!block || block.kind === 'code') return;
-
-		const pasted = e.clipboardData?.getData('text/plain');
-		if (!pasted || !pasted.includes('\n')) return;
-
-		const el = activeTextarea;
-		if (!el) return;
-
-		e.preventDefault();
-		const start = el.selectionStart ?? block.raw.length;
-		const end = el.selectionEnd ?? block.raw.length;
-		const merged = `${block.raw.slice(0, start)}${pasted}${block.raw.slice(end)}`;
-		const split = parseMarkdownBlocks(merged).map((b) => ({
-			id: makeBlockId(),
-			raw: b.raw,
-			kind: b.kind
-		}));
-		const nextBlocks = [...blocks.slice(0, index), ...split, ...blocks.slice(index + 1)];
-		commitBlocks(nextBlocks);
-		const lastInserted = split[split.length - 1];
-		if (lastInserted) {
-			focusBlock(lastInserted.id, 'end');
-		}
-	}
-
-	function handleBlockKeydown(e: KeyboardEvent, index: number) {
-		const block = blocks[index];
-		const el = activeTextarea;
-		if (!block || !el) return;
-
-		const mod = e.metaKey || e.ctrlKey;
-
-		// Inline formatting shortcuts
-		if (mod && e.key.toLowerCase() === 'b') {
-			e.preventDefault();
-			runFormat('bold');
-			return;
-		}
-		if (mod && e.key.toLowerCase() === 'i') {
-			e.preventDefault();
-			runFormat('italic');
-			return;
-		}
-
-		// Escape or Cmd/Ctrl+Enter exits current block into live preview
-		if (e.key === 'Escape' || (mod && e.key === 'Enter')) {
-			e.preventDefault();
-			activeBlockId = null;
-			return;
-		}
-
-		// Tab inserts 2 spaces
-		if (e.key === 'Tab') {
-			e.preventDefault();
-			const start = el.selectionStart;
-			const end = el.selectionEnd;
-			const next = `${block.raw.slice(0, start)}  ${block.raw.slice(end)}`;
-			updateBlockRaw(block.id, next);
-			queueMicrotask(() => el.setSelectionRange(start + 2, start + 2));
-			return;
-		}
-
-		// ArrowUp at top line -> previous visible block
-		if (e.key === 'ArrowUp' && !e.shiftKey && !mod && index > 0) {
-			const beforeCursor = block.raw.slice(0, el.selectionStart);
-			if (!beforeCursor.includes('\n')) {
-				for (let prevIdx = index - 1; prevIdx >= 0; prevIdx--) {
-					if (!blockDisplayMeta[prevIdx]?.hidden) {
-						e.preventDefault();
-						focusBlock(blocks[prevIdx].id, 'end');
-						return;
-					}
-				}
-			}
-		}
-
-		// ArrowDown at bottom line -> next visible block
-		if (e.key === 'ArrowDown' && !e.shiftKey && !mod && index < blocks.length - 1) {
-			const afterCursor = block.raw.slice(el.selectionEnd);
-			if (!afterCursor.includes('\n')) {
-				for (let nextIdx = index + 1; nextIdx < blocks.length; nextIdx++) {
-					if (!blockDisplayMeta[nextIdx]?.hidden) {
-						e.preventDefault();
-						focusBlock(blocks[nextIdx].id, 'start');
-						return;
-					}
-				}
-			}
-		}
-
-		// Backspace at position 0 -> merge into previous block
-		if (e.key === 'Backspace' && el.selectionStart === 0 && el.selectionEnd === 0 && index > 0) {
-			e.preventDefault();
-			const prev = blocks[index - 1];
-			// If previous is an empty block, just remove it
-			if (!prev.raw.trim()) {
-				const nextBlocks = [...blocks.slice(0, index - 1), ...blocks.slice(index)];
-				commitBlocks(nextBlocks);
-				focusBlock(block.id, 0);
-				return;
-			}
-			// If current block is empty, just remove current and focus previous
-			if (!block.raw) {
-				const nextBlocks = [...blocks.slice(0, index), ...blocks.slice(index + 1)];
-				commitBlocks(nextBlocks);
-				focusBlock(prev.id, 'end');
-				return;
-			}
-			// Don't merge text into code blocks or hr; focus previous instead
-			if (prev.kind === 'code' || prev.kind === 'table' || prev.kind === 'hr') {
-				focusBlock(prev.id, 'end');
-				return;
-			}
-			const joinPos = prev.raw.length;
-			const mergedRaw = `${prev.raw}${block.raw}`;
-			const mergedBlock: LiveBlock = {
-				id: prev.id,
-				raw: mergedRaw,
-				kind: classifyMarkdownBlock(mergedRaw)
-			};
-			const nextBlocks = [...blocks.slice(0, index - 1), mergedBlock, ...blocks.slice(index + 1)];
-			commitBlocks(nextBlocks);
-			focusBlock(prev.id, joinPos);
-			return;
-		}
-
-		// Enter behavior
-		if (e.key === 'Enter' && !e.shiftKey && !mod) {
-			// Inside fenced code blocks or tables, keep newlines inside the block
-			if (block.kind === 'code' || block.kind === 'table') {
-				return;
-			}
-
-			const start = el.selectionStart;
-			const end = el.selectionEnd;
-			const before = block.raw.slice(0, start);
-			const after = block.raw.slice(end);
-
-			// Auto-expand ```lang into a fenced code block
-			if (/^```[\w-]*$/.test(before.trim()) && !after.trim()) {
-				e.preventDefault();
-				const expanded = `${before.trim()}\n\n\`\`\``;
-				updateBlockRaw(block.id, expanded);
-				const pos = before.trim().length + 1;
-				queueMicrotask(() => el.setSelectionRange(pos, pos));
-				return;
-			}
-
-			e.preventDefault();
-
-			// Smart list continuation / exit on empty item
-			const taskMatch = block.raw.match(/^(\s*[-*+]\s+\[[ xX]\]\s+)(.*)$/);
-			const bulletMatch = !taskMatch ? block.raw.match(/^(\s*[-*+]\s+)(.*)$/) : null;
-			const orderedMatch = block.raw.match(/^(\s*)(\d+)(\.\s+)(.*)$/);
-
-			if (taskMatch && !taskMatch[2].trim()) {
-				updateBlockRaw(block.id, '');
-				return;
-			}
-			if (bulletMatch && !bulletMatch[2].trim()) {
-				updateBlockRaw(block.id, '');
-				return;
-			}
-			if (orderedMatch && !orderedMatch[4].trim()) {
-				updateBlockRaw(block.id, '');
-				return;
-			}
-
-			let nextPrefix = '';
-			if (taskMatch) {
-				nextPrefix = taskMatch[1].replace(/\[[xX]\]/, '[ ]');
-			} else if (bulletMatch) {
-				nextPrefix = bulletMatch[1];
-			} else if (orderedMatch) {
-				nextPrefix = `${orderedMatch[1]}${Number(orderedMatch[2]) + 1}${orderedMatch[3]}`;
-			}
-
-			const currentRaw = before;
-			const newRaw = `${nextPrefix}${after}`;
-
-			const updatedCurr: LiveBlock = {
-				id: block.id,
-				raw: currentRaw,
-				kind: classifyMarkdownBlock(currentRaw)
-			};
-			const inserted: LiveBlock = {
-				id: makeBlockId(),
-				raw: newRaw,
-				kind: classifyMarkdownBlock(newRaw)
-			};
-
-			// If pressing Enter on a collapsed heading, expand it so the new block is visible
-			if (collapsedHeadingIds.has(block.id)) {
-				expandHeading(block.id);
-			}
-
-			const nextBlocks = [
-				...blocks.slice(0, index),
-				updatedCurr,
-				inserted,
-				...blocks.slice(index + 1)
-			];
-			commitBlocks(nextBlocks);
-			focusBlock(inserted.id, nextPrefix.length);
-		}
-	}
-
-	function runFormat(action: FormatAction) {
+	async function runFormat(action: FormatAction) {
 		if (!note || isTrashed) return;
 		if (isViewMode) {
 			onModeChange('edit');
+			await tick();
 		}
-
-		// If no active block, create or focus the last block
-		if (!activeBlockId) {
-			const last = blocks[blocks.length - 1];
-			if (last && !last.raw.trim()) {
-				activeBlockId = last.id;
-			} else {
-				const created: LiveBlock = { id: makeBlockId(), raw: '', kind: 'paragraph' };
-				commitBlocks([...blocks, created]);
-				activeBlockId = created.id;
-			}
-			queueMicrotask(() => runFormat(action));
-			return;
-		}
-
-		const idx = blocks.findIndex((b) => b.id === activeBlockId);
-		if (idx === -1) return;
-		const block = blocks[idx];
-		const el = activeTextarea;
-		const start = el?.selectionStart ?? block.raw.length;
-		const end = el?.selectionEnd ?? block.raw.length;
-
-		if (action === 'table') {
-			const tableRaw = `| Column 1 | Column 2 |\n| --- | --- |\n| Value 1 | Value 2 |`;
-			if (!block.raw.trim()) {
-				updateBlockRaw(block.id, tableRaw);
-				focusBlock(block.id, 2);
-			} else {
-				const created: LiveBlock = { id: makeBlockId(), raw: tableRaw, kind: 'table' };
-				const nextBlocks = [...blocks.slice(0, idx + 1), created, ...blocks.slice(idx + 1)];
-				commitBlocks(nextBlocks);
-				focusBlock(created.id, 2);
-			}
-			return;
-		}
-
-		if (action === 'hr') {
-			const hrBlock: LiveBlock = { id: makeBlockId(), raw: '---', kind: 'hr' };
-			const afterBlock: LiveBlock = { id: makeBlockId(), raw: '', kind: 'paragraph' };
-			const nextBlocks = !block.raw.trim()
-				? [...blocks.slice(0, idx), hrBlock, afterBlock, ...blocks.slice(idx + 1)]
-				: [...blocks.slice(0, idx + 1), hrBlock, afterBlock, ...blocks.slice(idx + 1)];
-			commitBlocks(nextBlocks);
-			focusBlock(afterBlock.id, 0);
-			return;
-		}
-
-		const next = applyFormatToValue(block.raw, start, end, action);
-		updateBlockRaw(block.id, next.value.trimEnd());
-		queueMicrotask(() => {
-			if (!activeTextarea) return;
-			activeTextarea.focus();
-			autoResize(activeTextarea);
-			activeTextarea.setSelectionRange(next.selectionStart, next.selectionEnd);
-		});
-	}
-
-	function getBlockSpacingClass(index: number): string {
-		if (index === 0) return '';
-		const prev = blocks[index - 1];
-		const curr = blocks[index];
-		const compactPair =
-			(curr.kind === 'task' && prev.kind === 'task') ||
-			(curr.kind === 'bullet' && prev.kind === 'bullet') ||
-			(curr.kind === 'ordered' && prev.kind === 'ordered');
-		if (compactPair) return 'mt-0.5';
-		if (curr.kind === 'heading') return 'mt-4';
-		return 'mt-2.5';
-	}
-
-	function getEditorTextClass(block: LiveBlock): string {
-		if (block.kind === 'code' || block.kind === 'table') {
-			return 'font-mono text-[13.5px] leading-relaxed rounded-xl border border-[var(--notes-border)] bg-[var(--notes-surface)] px-3.5 py-2.5';
-		}
-		if (block.kind === 'quote') {
-			return 'border-l-[3px] border-[var(--notes-accent)] pl-3.5 italic text-[var(--notes-text-secondary)] text-[0.965rem] leading-[1.7]';
-		}
-		if (block.kind === 'heading') {
-			const level = block.raw.match(/^(#{1,6})\s/)?.[1].length ?? 2;
-			if (level === 1) return 'text-[1.65rem] font-bold tracking-tight leading-[1.25]';
-			if (level === 2) return 'text-[1.32rem] font-bold tracking-tight leading-[1.3]';
-			return 'text-[1.1rem] font-semibold tracking-tight leading-[1.35]';
-		}
-		return 'text-[0.965rem] leading-[1.7]';
+		cmEditorRef?.applyFormat(action);
 	}
 
 	// Build indented folder list for Move modal
@@ -840,6 +398,19 @@
 			{ action: 'hr', title: 'Section Divider' }
 		]
 	];
+
+	let vimBadgeClass = $derived.by(() => {
+		if (vimStatus === 'INSERT') {
+			return 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400';
+		}
+		if (vimStatus === 'VISUAL' || vimStatus === 'V-LINE' || vimStatus === 'V-BLOCK') {
+			return 'bg-purple-500/15 text-purple-600 dark:text-purple-400';
+		}
+		if (vimStatus === 'REPLACE') {
+			return 'bg-red-500/15 text-red-600 dark:text-red-400';
+		}
+		return 'bg-[var(--notes-accent-soft)] text-[var(--notes-accent)]';
+	});
 
 	const flatFormatButtons = formatGroups.flat();
 </script>
@@ -1070,10 +641,7 @@
 				{:else}
 					<button
 						type="button"
-						onclick={() => {
-							activeBlockId = null;
-							onModeChange('view');
-						}}
+						onclick={() => onModeChange('view')}
 						title="Done — Open view mode"
 						aria-label="Done editing (open view mode)"
 						class="inline-flex h-7 w-7 items-center justify-center rounded-full bg-[var(--notes-accent)] text-white shadow-xs transition hover:bg-[var(--notes-accent-hover)] dark:text-[#1c1c1e]"
@@ -1149,7 +717,7 @@
 			</div>
 		</div>
 
-		<div class="flex-1 overflow-y-auto px-6 py-7 md:px-12">
+		<div class="flex-1 overflow-y-auto px-9 py-7 md:px-14">
 			<div class="mx-auto max-w-3xl">
 				<p class="mb-4 text-center text-xs text-[var(--notes-text-muted)]">
 					Deleted {note.deletedAt ? formatFullDate(note.deletedAt) : ''}
@@ -1163,7 +731,7 @@
 			</div>
 		</div>
 	{:else}
-		<!-- Unified Single-Pane Canvas (Live Preview Edit Mode OR Clean View Mode) -->
+		<!-- Unified Single-Pane Canvas (CodeMirror 6 Live Preview OR Clean View Mode) -->
 		<div class="flex-1 overflow-y-auto px-9 py-6 md:px-14">
 			<div class="mx-auto flex min-h-full max-w-3xl flex-col">
 				<!-- Centered Apple Notes Metadata -->
@@ -1202,15 +770,10 @@
 						type="text"
 						value={note.title}
 						oninput={(e) => onTitleChange(e.currentTarget.value)}
-						onfocus={() => (activeBlockId = null)}
 						onkeydown={(e) => {
 							if (e.key === 'Enter' || e.key === 'ArrowDown') {
 								e.preventDefault();
-								if (blocks[0]) {
-									focusBlock(blocks[0].id, 'start');
-								} else {
-									handleCanvasBottomClick();
-								}
+								cmEditorRef?.focus('start');
 							}
 						}}
 						placeholder="Title"
@@ -1233,17 +796,17 @@
 								{@html fullRenderedHtml}
 							</div>
 						{:else}
-							{#each blockDisplayMeta as item (item.block.id)}
+							{#each viewBlockMeta as item (item.index)}
 								{#if !item.hidden}
-									<div class="{getBlockSpacingClass(item.index)}">
+									<div class="{getViewBlockSpacingClass(item.index)}">
 										{#if item.headingLevel !== null}
 											<div class="group/heading relative">
-												{#if item.hasCollapsibleContent}
+												{#if item.hasCollapsibleContent && item.headingIndex !== null}
 													<button
 														type="button"
 														onclick={(e) => {
 															e.stopPropagation();
-															toggleHeadingCollapse(item.block.id);
+															toggleViewHeadingCollapse(item.headingIndex!);
 														}}
 														aria-expanded={!item.isCollapsed}
 														aria-label={item.isCollapsed ? 'Expand section' : 'Collapse section'}
@@ -1269,7 +832,7 @@
 												<!-- svelte-ignore a11y_click_events_have_key_events -->
 												<!-- svelte-ignore a11y_no_static_element_interactions -->
 												<div
-													onclick={(e) => enterEditAtBlock(e, item.block.id)}
+													onclick={(e) => enterEditAtBlock(e, item.index, item.block.raw)}
 													class="notes-markdown live-block-preview"
 												>
 													{@html renderSingleBlock(item.block.raw)}
@@ -1279,7 +842,7 @@
 											<!-- svelte-ignore a11y_click_events_have_key_events -->
 											<!-- svelte-ignore a11y_no_static_element_interactions -->
 											<div
-												onclick={(e) => enterEditAtBlock(e, item.block.id)}
+												onclick={(e) => enterEditAtBlock(e, item.index, item.block.raw)}
 												class="notes-markdown live-block-preview"
 											>
 												{@html renderSingleBlock(item.block.raw)}
@@ -1290,134 +853,29 @@
 							{/each}
 						{/if}
 
-						<!-- Blank space below the note in View mode (clicking enters Edit mode at the end) -->
+						<!-- Blank space below the note in View mode -->
 						<div class="min-h-36 flex-1" aria-hidden="true"></div>
 					</div>
 				{:else}
-					<!-- Unified Live-Preview Block Editor -->
+					<!-- CodeMirror 6 Obsidian-Style Live Preview Editor (full multi-line select + optional Vim) -->
 					<div class="flex flex-1 flex-col" aria-label="Live preview Markdown editor">
-						{#each blockDisplayMeta as item (item.block.id)}
-							{#if !item.hidden}
-								{@const block = item.block}
-								{@const index = item.index}
-								{@const isActive = activeBlockId === block.id}
-								<div class="{getBlockSpacingClass(index)}">
-									{#if item.headingLevel !== null}
-										<div class="group/heading relative">
-											{#if item.hasCollapsibleContent}
-												<button
-													type="button"
-													onmousedown={(e) => e.preventDefault()}
-													onclick={(e) => {
-														e.stopPropagation();
-														toggleHeadingCollapse(block.id);
-													}}
-													aria-expanded={!item.isCollapsed}
-													aria-label={item.isCollapsed ? 'Expand section' : 'Collapse section'}
-													class="absolute top-1/2 -left-7 flex h-6 w-6 -translate-y-1/2 items-center justify-center rounded-md transition hover:bg-[var(--notes-hover)] {item.isCollapsed
-														? 'text-[var(--notes-accent)] opacity-100'
-														: 'text-[var(--notes-text-muted)] opacity-50 hover:text-[var(--notes-text)] hover:opacity-100 group-hover/heading:opacity-100'}"
-												>
-													<svg
-														class="h-3.5 w-3.5 transition-transform duration-150 {item.isCollapsed
-															? ''
-															: 'rotate-90'}"
-														viewBox="0 0 24 24"
-														fill="none"
-														stroke="currentColor"
-														stroke-width="2.5"
-														stroke-linecap="round"
-														stroke-linejoin="round"
-													>
-														<path d="m9 18 6-6-6-6" />
-													</svg>
-												</button>
-											{/if}
+						<CodeMirrorEditor
+							bind:this={cmEditorRef}
+							noteId={note.id}
+							value={note.content}
+							{collapsedHeadingIndices}
+							{vimEnabled}
+							onChange={onContentChange}
+							onCollapsedChange={handleCollapsedChange}
+							onVimModeChange={(m) => (vimStatus = m)}
+							onSaveCommand={onSaveNow}
+						/>
 
-											{#if isActive}
-												<textarea
-													bind:this={activeTextarea}
-													use:resizeAction
-													rows={1}
-													value={block.raw}
-													oninput={(e) => updateBlockRaw(block.id, e.currentTarget.value)}
-													onkeydown={(e) => handleBlockKeydown(e, index)}
-													onpaste={(e) => handleBlockPaste(e, index)}
-													onblur={() => {
-														if (activeBlockId === block.id) {
-															activeBlockId = null;
-														}
-													}}
-													placeholder="Heading"
-													aria-label="Active Markdown block"
-													spellcheck="true"
-													class="block w-full resize-none overflow-hidden bg-transparent text-[var(--notes-text)] placeholder-[var(--notes-text-muted)] outline-none {getEditorTextClass(
-														block
-													)}"
-												></textarea>
-											{:else}
-												<!-- svelte-ignore a11y_click_events_have_key_events -->
-												<!-- svelte-ignore a11y_no_static_element_interactions -->
-												<div
-													onclick={(e) => handleBlockPreviewClick(e, block)}
-													class="notes-markdown live-block-preview cursor-text rounded-md transition-colors hover:bg-[var(--notes-hover)]/45"
-												>
-													{@html renderSingleBlock(block.raw)}
-												</div>
-											{/if}
-										</div>
-									{:else if isActive}
-										<textarea
-											bind:this={activeTextarea}
-											use:resizeAction
-											rows={1}
-											value={block.raw}
-											oninput={(e) => updateBlockRaw(block.id, e.currentTarget.value)}
-											onkeydown={(e) => handleBlockKeydown(e, index)}
-											onpaste={(e) => handleBlockPaste(e, index)}
-											onblur={() => {
-												if (activeBlockId === block.id) {
-													activeBlockId = null;
-												}
-											}}
-											placeholder={blocks.length === 1
-												? 'Start writing in Markdown…'
-												: 'Type Markdown…'}
-											aria-label="Active Markdown block"
-											spellcheck="true"
-											class="block w-full resize-none overflow-hidden bg-transparent text-[var(--notes-text)] placeholder-[var(--notes-text-muted)] outline-none {getEditorTextClass(
-												block
-											)}"
-										></textarea>
-									{:else}
-										<!-- svelte-ignore a11y_click_events_have_key_events -->
-										<!-- svelte-ignore a11y_no_static_element_interactions -->
-										<div
-											onclick={(e) => handleBlockPreviewClick(e, block)}
-											class="notes-markdown live-block-preview cursor-text rounded-md transition-colors hover:bg-[var(--notes-hover)]/45 {block.raw.trim()
-												? ''
-												: 'text-[var(--notes-text-muted)]'}"
-										>
-											{#if block.raw.trim()}
-												{@html renderSingleBlock(block.raw)}
-											{:else if blocks.length === 1}
-												<p class="italic text-[var(--notes-text-muted)]">
-													Start writing in Markdown…
-												</p>
-											{:else}
-												<div class="h-6"></div>
-											{/if}
-										</div>
-									{/if}
-								</div>
-							{/if}
-						{/each}
-
-						<!-- Clickable empty canvas area below blocks -->
+						<!-- Clickable blank space below editor focuses end of note -->
 						<!-- svelte-ignore a11y_click_events_have_key_events -->
 						<!-- svelte-ignore a11y_no_static_element_interactions -->
 						<div
-							onclick={handleCanvasBottomClick}
+							onclick={() => cmEditorRef?.focus('end')}
 							class="min-h-36 flex-1 cursor-text pb-28"
 							aria-hidden="true"
 						></div>
@@ -1436,6 +894,15 @@
 					role="toolbar"
 					aria-label="Markdown formatting"
 				>
+					{#if vimEnabled && vimStatus}
+						<span
+							class="inline-flex h-8 shrink-0 items-center rounded-xl px-2.5 font-mono text-[11px] font-bold tracking-wider select-none {vimBadgeClass}"
+							aria-label="Vim mode"
+						>
+							{vimStatus}
+						</span>
+						<div class="mx-1 h-6 w-px bg-[var(--notes-border)]" aria-hidden="true"></div>
+					{/if}
 					{#each formatGroups as group, groupIdx (groupIdx)}
 						{#if groupIdx > 0}
 							<div
@@ -1448,7 +915,7 @@
 								type="button"
 								onmousedown={(e) => {
 									e.preventDefault();
-									runFormat(btn.action);
+									void runFormat(btn.action);
 								}}
 								title={btn.shortcut ? `${btn.title} (${btn.shortcut})` : btn.title}
 								aria-label={btn.shortcut ? `${btn.title} (${btn.shortcut})` : btn.title}
@@ -1478,7 +945,7 @@
 		class="pointer-events-none absolute inset-x-0 bottom-4 z-20 flex items-center gap-2 px-3 pb-[env(safe-area-inset-bottom)] md:hidden"
 		aria-label="Mobile navigation and note controls"
 	>
-		<!-- Section 1: Menu Button (opens bottom drawer) -->
+		<!-- Section 1: Menu Button -->
 		<button
 			type="button"
 			onclick={onOpenMobileSidebar}
@@ -1492,7 +959,7 @@
 			</svg>
 		</button>
 
-		<!-- Section 2: Center Floating Pill (Scrollable Markdown Actions in Edit Mode / Folder Name + Options Menu in View Mode) -->
+		<!-- Section 2: Center Floating Pill -->
 		<div bind:this={mobileActionsEl} class="pointer-events-auto relative min-w-0 flex-1">
 			{#if mobileActionsOpen && note && !isTrashed && isViewMode}
 				<div
@@ -1651,29 +1118,42 @@
 						</button>
 					</div>
 				{:else}
-					<!-- Edit Mode: Horizontally Scrollable Markdown Formatting Icons -->
-					<div
-						class="no-scrollbar flex h-full w-full items-center gap-0.5 overflow-x-auto px-2"
-						role="toolbar"
-						aria-label="Mobile Markdown formatting"
-					>
-						{#each flatFormatButtons as btn (btn.action)}
-							<button
-								type="button"
-								onmousedown={(e) => e.preventDefault()}
-								onclick={() => runFormat(btn.action)}
-								aria-label={btn.title}
-								class="flex h-10 w-10 shrink-0 items-center justify-center rounded-full text-[var(--notes-text-secondary)] transition active:scale-90 active:bg-[var(--notes-hover)] active:text-[var(--notes-text)]"
-							>
-								{@render formatIcon(btn.action)}
-							</button>
-						{/each}
+					<!-- Edit Mode: Optional Vim Mode Badge + Horizontally Scrollable Markdown Formatting Icons -->
+					<div class="flex h-full w-full items-center">
+						{#if vimEnabled && vimStatus}
+							<div class="flex shrink-0 items-center pl-2.5">
+								<span
+									class="inline-flex items-center rounded-full px-2 py-0.5 font-mono text-[10px] font-bold tracking-wider select-none {vimBadgeClass}"
+									aria-label="Vim mode"
+								>
+									{vimStatus}
+								</span>
+								<div class="ml-2 h-5 w-px bg-[var(--notes-border)]" aria-hidden="true"></div>
+							</div>
+						{/if}
+						<div
+							class="no-scrollbar flex h-full min-w-0 flex-1 items-center gap-0.5 overflow-x-auto px-2"
+							role="toolbar"
+							aria-label="Mobile Markdown formatting"
+						>
+							{#each flatFormatButtons as btn (btn.action)}
+								<button
+									type="button"
+									onmousedown={(e) => e.preventDefault()}
+									onclick={() => void runFormat(btn.action)}
+									aria-label={btn.title}
+									class="flex h-10 w-10 shrink-0 items-center justify-center rounded-full text-[var(--notes-text-secondary)] transition active:scale-90 active:bg-[var(--notes-hover)] active:text-[var(--notes-text)]"
+								>
+									{@render formatIcon(btn.action)}
+								</button>
+							{/each}
+						</div>
 					</div>
 				{/if}
 			</div>
 		</div>
 
-		<!-- Section 3: Check Icon (exit Edit -> View Mode) OR Edit Icon (enter Edit Mode) -->
+		<!-- Section 3: Check Icon (exit Edit -> View Mode) OR Edit Icon -->
 		{#if note && !isTrashed}
 			{#if isViewMode}
 				<button
@@ -1689,10 +1169,7 @@
 			{:else}
 				<button
 					type="button"
-					onclick={() => {
-						activeBlockId = null;
-						onModeChange('view');
-					}}
+					onclick={() => onModeChange('view')}
 					aria-label="Done editing (open view mode)"
 					class="pointer-events-auto flex h-12 w-12 shrink-0 items-center justify-center rounded-full bg-[var(--notes-accent)] text-white shadow-lg shadow-black/15 transition active:scale-95 dark:text-[#1c1c1e]"
 				>
@@ -1723,6 +1200,7 @@
 			</button>
 		{/if}
 	</div>
+
 	<!-- Move Note to Folder Modal -->
 	{#if moveModalOpen && note && !isTrashed}
 		<div

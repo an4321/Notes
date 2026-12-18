@@ -1,0 +1,280 @@
+<script lang="ts">
+	import { onDestroy, onMount, untrack } from 'svelte';
+	import { Compartment, EditorSelection, EditorState } from '@codemirror/state';
+	import { EditorView, drawSelection, keymap, placeholder } from '@codemirror/view';
+	import { defaultKeymap, history, historyKeymap, indentWithTab } from '@codemirror/commands';
+	import { markdown, markdownLanguage } from '@codemirror/lang-markdown';
+	import { GFM } from '@lezer/markdown';
+	import { Vim, getCM, vim } from '@replit/codemirror-vim';
+	import type { FormatAction } from '#lib/markdown.ts';
+	import {
+		applyEditorFormat,
+		headingFoldExtension,
+		livePreviewPlugin,
+		setCollapsedHeadingsEffect,
+		smartMarkdownEnter,
+		textSelectionPlugin
+	} from '#lib/editor/livePreview.ts';
+
+	interface Props {
+		noteId: string;
+		value: string;
+		collapsedHeadingIndices: Set<number>;
+		vimEnabled: boolean;
+		placeholderText?: string;
+		onChange: (nextValue: string) => void;
+		onCollapsedChange: (indices: Set<number>) => void;
+		onVimModeChange?: (mode: string) => void;
+		onSaveCommand?: () => void;
+	}
+
+	let {
+		noteId,
+		value,
+		collapsedHeadingIndices,
+		vimEnabled,
+		placeholderText = 'Start writing in Markdown…',
+		onChange,
+		onCollapsedChange,
+		onVimModeChange,
+		onSaveCommand
+	}: Props = $props();
+
+	let hostEl: HTMLDivElement | undefined = $state();
+	let view: EditorView | null = null;
+	const vimCompartment = new Compartment();
+
+	let mountedNoteId: string | null = null;
+	let lastKnownValue = '';
+	let saveCallbackRef: (() => void) | undefined = undefined;
+
+	$effect(() => {
+		saveCallbackRef = onSaveCommand;
+	});
+
+	function readVimModeLabel(editorView: EditorView): string {
+		const cm = getCM(editorView);
+		const v = cm?.state?.vim;
+		if (!v) return 'NORMAL';
+		if (v.insertMode) return cm?.state?.overwrite ? 'REPLACE' : 'INSERT';
+		if (v.visualBlock) return 'V-BLOCK';
+		if (v.visualLine) return 'V-LINE';
+		if (v.visualMode) return 'VISUAL';
+		return 'NORMAL';
+	}
+
+	function attachVimModeListener(editorView: EditorView) {
+		const cm = getCM(editorView);
+		if (!cm) return;
+		cm.on('vim-mode-change', (evt: { mode?: string; subMode?: string }) => {
+			if (!onVimModeChange) return;
+			if (evt?.mode === 'insert') {
+				onVimModeChange('INSERT');
+			} else if (evt?.mode === 'replace') {
+				onVimModeChange('REPLACE');
+			} else if (evt?.mode === 'visual') {
+				if (evt.subMode === 'linewise') onVimModeChange('V-LINE');
+				else if (evt.subMode === 'blockwise') onVimModeChange('V-BLOCK');
+				else onVimModeChange('VISUAL');
+			} else {
+				onVimModeChange('NORMAL');
+			}
+		});
+	}
+
+	function shouldAutoFocus(): boolean {
+		const active = document.activeElement;
+		if (
+			active instanceof HTMLElement &&
+			(active.tagName === 'INPUT' || active.tagName === 'TEXTAREA')
+		) {
+			return false;
+		}
+		return true;
+	}
+
+	function createEditorState(docText: string, initialVim: boolean): EditorState {
+		return EditorState.create({
+			doc: docText,
+			extensions: [
+				vimCompartment.of(initialVim ? vim() : []),
+				drawSelection(),
+				markdown({ base: markdownLanguage, extensions: GFM }),
+				history(),
+				keymap.of([
+					{
+						key: 'Mod-b',
+						run: (v) => {
+							applyEditorFormat(v, 'bold');
+							return true;
+						}
+					},
+					{
+						key: 'Mod-i',
+						run: (v) => {
+							applyEditorFormat(v, 'italic');
+							return true;
+						}
+					},
+					{
+						key: 'Enter',
+						run: smartMarkdownEnter
+					},
+					indentWithTab,
+					...defaultKeymap,
+					...historyKeymap
+				]),
+				EditorView.lineWrapping,
+				placeholder(placeholderText),
+				livePreviewPlugin,
+				textSelectionPlugin,
+				headingFoldExtension((indices) => onCollapsedChange(indices)),
+				EditorView.updateListener.of((update) => {
+					if (update.docChanged) {
+						const nextDoc = update.state.doc.toString();
+						lastKnownValue = nextDoc;
+						onChange(nextDoc);
+					}
+					if (vimEnabled && onVimModeChange && (update.selectionSet || update.docChanged || update.focusChanged)) {
+						onVimModeChange(readVimModeLabel(update.view));
+					}
+				})
+			]
+		});
+	}
+
+	let vimExRegistered = false;
+
+	onMount(() => {
+		if (!hostEl) return;
+
+		if (!vimExRegistered) {
+			vimExRegistered = true;
+			Vim.defineEx('write', 'w', () => {
+				saveCallbackRef?.();
+			});
+		}
+
+		mountedNoteId = noteId;
+		lastKnownValue = value;
+
+		view = new EditorView({
+			state: createEditorState(value, vimEnabled),
+			parent: hostEl
+		});
+
+		if (collapsedHeadingIndices.size > 0) {
+			view.dispatch({ effects: setCollapsedHeadingsEffect.of(collapsedHeadingIndices) });
+		}
+
+		if (vimEnabled) {
+			attachVimModeListener(view);
+			onVimModeChange?.(readVimModeLabel(view));
+		}
+
+		// Auto-focus editor on mount so typing and Vim bindings work immediately
+		if (shouldAutoFocus()) {
+			view.focus();
+		}
+	});
+
+	onDestroy(() => {
+		view?.destroy();
+		view = null;
+	});
+
+	// Sync note switching (fresh undo history) and external value updates
+	$effect(() => {
+		const targetNoteId = noteId;
+		const targetValue = value;
+		const targetCollapsed = collapsedHeadingIndices;
+		const currentVim = vimEnabled;
+
+		untrack(() => {
+			if (!view) return;
+
+			if (targetNoteId !== mountedNoteId) {
+				mountedNoteId = targetNoteId;
+				lastKnownValue = targetValue;
+				view.setState(createEditorState(targetValue, currentVim));
+				if (targetCollapsed.size > 0) {
+					view.dispatch({ effects: setCollapsedHeadingsEffect.of(targetCollapsed) });
+				}
+				if (currentVim) {
+					attachVimModeListener(view);
+					onVimModeChange?.(readVimModeLabel(view));
+				}
+				if (shouldAutoFocus()) {
+					view.focus();
+				}
+				return;
+			}
+
+			if (targetValue !== lastKnownValue && targetValue !== view.state.doc.toString()) {
+				lastKnownValue = targetValue;
+				view.dispatch({
+					changes: { from: 0, to: view.state.doc.length, insert: targetValue }
+				});
+			}
+		});
+	});
+
+	// Reconfigure Vim mode dynamically without recreating editor state
+	$effect(() => {
+		const enabled = vimEnabled;
+		untrack(() => {
+			if (!view) return;
+			view.dispatch({
+				effects: vimCompartment.reconfigure(enabled ? vim() : [])
+			});
+			if (enabled) {
+				attachVimModeListener(view);
+				if (shouldAutoFocus()) {
+					view.focus();
+				}
+			}
+			if (onVimModeChange) {
+				onVimModeChange(enabled ? readVimModeLabel(view) : '');
+			}
+		});
+	});
+
+	// Sync external collapsed heading changes (e.g. restored from localStorage or toggled in View mode)
+	$effect(() => {
+		const nextCollapsed = collapsedHeadingIndices;
+		untrack(() => {
+			if (!view) return;
+			view.dispatch({ effects: setCollapsedHeadingsEffect.of(nextCollapsed) });
+		});
+	});
+
+	export function focus(target: 'start' | 'end' | { searchRaw?: string } = 'end') {
+		if (!view) return;
+		const doc = view.state.doc;
+		let pos = target === 'start' ? 0 : doc.length;
+
+		if (typeof target === 'object' && target.searchRaw) {
+			const firstLine = target.searchRaw.split('\n')[0]?.trim();
+			if (firstLine) {
+				const idx = doc.toString().indexOf(firstLine);
+				if (idx !== -1) {
+					const line = doc.lineAt(idx);
+					pos = line.to;
+				}
+			}
+		}
+
+		view.dispatch({
+			selection: EditorSelection.cursor(pos),
+			scrollIntoView: true
+		});
+		view.focus();
+	}
+
+	export function applyFormat(action: FormatAction) {
+		if (!view) return;
+		applyEditorFormat(view, action);
+	}
+</script>
+
+<div bind:this={hostEl} class="magpie-cm-host min-h-[220px] flex-1"></div>
