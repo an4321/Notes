@@ -80,10 +80,9 @@
 <div>
 	<!-- Folder Row -->
 	<div
-		class="group relative flex min-h-[32px] items-center gap-1 rounded-lg py-1 pr-2 text-[13.5px] transition-colors select-none {isActiveFolder
+		class="group relative flex min-h-[32px] items-center gap-1 rounded-lg px-1.5 py-1 text-[13.5px] transition-colors select-none {isActiveFolder
 			? 'bg-black/[0.045] font-medium text-[var(--notes-text)] dark:bg-white/[0.06]'
 			: 'text-[var(--notes-text)] hover:bg-[var(--notes-hover)]'}"
-		style="padding-left: {6 + depth * 14}px"
 		role="treeitem"
 		aria-expanded={isExpanded}
 		aria-selected={isActiveFolder}
@@ -240,7 +239,10 @@
 
 	<!-- Expanded Children: Nested Subfolders + Notes inside this folder -->
 	{#if isExpanded}
-		<div role="group" class="mt-0.5 space-y-0.5">
+		<div
+			role="group"
+			class="mt-0.5 ml-3.5 space-y-0.5 border-l border-black/[0.11] pl-2 dark:border-white/[0.13]"
+		>
 			{#each children as child (child.id)}
 				<Self
 					folder={child}
@@ -265,10 +267,9 @@
 			{#each folderNotes as item (item.id)}
 				{@const isSelected = selectedNoteId === item.id}
 				<div
-					class="group relative flex min-h-[32px] items-center gap-1.5 rounded-lg py-1 pr-2 transition-colors {isSelected
+					class="group relative flex min-h-[32px] items-center gap-1.5 rounded-lg px-2 py-1 transition-colors {isSelected
 						? 'bg-[var(--notes-accent-selected)] text-[var(--notes-text)]'
 						: 'text-[var(--notes-text)] hover:bg-[var(--notes-hover)]'}"
-					style="padding-left: {24 + depth * 14}px"
 				>
 					<button
 						type="button"
@@ -349,10 +350,7 @@
 			{/each}
 
 			{#if children.length === 0 && folderNotes.length === 0}
-				<div
-					class="py-1 text-[12px] italic text-[var(--notes-text-muted)]"
-					style="padding-left: {28 + depth * 14}px"
-				>
+				<div class="px-2 py-1 text-[12px] italic text-[var(--notes-text-muted)]">
 					Empty folder
 				</div>
 			{/if}

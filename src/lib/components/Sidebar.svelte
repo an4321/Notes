@@ -427,7 +427,9 @@
 				</div>
 
 				{#if trashExpanded}
-					<div class="mt-1 space-y-0.5 pl-4">
+					<div
+						class="mt-1 ml-3.5 space-y-0.5 border-l border-black/[0.11] pl-2 dark:border-white/[0.13]"
+					>
 						{#if trashedNotes.length === 0}
 							<div class="px-2 py-1.5 text-[12px] italic text-[var(--notes-text-muted)]">
 								No deleted notes
