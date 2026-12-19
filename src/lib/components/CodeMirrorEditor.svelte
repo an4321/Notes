@@ -1,7 +1,7 @@
 <script lang="ts">
 	import { onDestroy, onMount, untrack } from 'svelte';
 	import { Compartment, EditorSelection, EditorState } from '@codemirror/state';
-	import { EditorView, drawSelection, keymap, placeholder } from '@codemirror/view';
+	import { EditorView, drawSelection, keymap, panels, placeholder } from '@codemirror/view';
 	import { defaultKeymap, history, historyKeymap, indentWithTab } from '@codemirror/commands';
 	import { markdown, markdownLanguage } from '@codemirror/lang-markdown';
 	import { GFM } from '@lezer/markdown';
@@ -22,9 +22,11 @@
 		collapsedHeadingIndices: Set<number>;
 		vimEnabled: boolean;
 		placeholderText?: string;
+		panelContainerEl?: HTMLElement;
 		onChange: (nextValue: string) => void;
 		onCollapsedChange: (indices: Set<number>) => void;
 		onVimModeChange?: (mode: string) => void;
+		onVimNotification?: (message: string, duration?: number) => void;
 		onSaveCommand?: () => void;
 	}
 
@@ -34,22 +36,28 @@
 		collapsedHeadingIndices,
 		vimEnabled,
 		placeholderText = 'Start writing in Markdown…',
+		panelContainerEl,
 		onChange,
 		onCollapsedChange,
 		onVimModeChange,
+		onVimNotification,
 		onSaveCommand
 	}: Props = $props();
 
 	let hostEl: HTMLDivElement | undefined = $state();
 	let view: EditorView | null = null;
 	const vimCompartment = new Compartment();
+	const panelCompartment = new Compartment();
+	const hookedCMs = new WeakSet<object>();
 
 	let mountedNoteId: string | null = null;
 	let lastKnownValue = '';
 	let saveCallbackRef: (() => void) | undefined = undefined;
+	let vimNotificationRef: ((message: string, duration?: number) => void) | undefined = undefined;
 
 	$effect(() => {
 		saveCallbackRef = onSaveCommand;
+		vimNotificationRef = onVimNotification;
 	});
 
 	function readVimModeLabel(editorView: EditorView): string {
@@ -65,7 +73,24 @@
 
 	function attachVimModeListener(editorView: EditorView) {
 		const cm = getCM(editorView);
-		if (!cm) return;
+		if (!cm || hookedCMs.has(cm)) return;
+		hookedCMs.add(cm);
+
+		const originalOpenNotification = cm.openNotification.bind(cm);
+		cm.openNotification = (
+			template: Node,
+			options?: { bottom?: boolean; duration?: number }
+		) => {
+			const text = (template?.textContent ?? '').trim();
+			const isPersistent = options?.duration === 0;
+			const isMultiLine = text.includes('\n');
+			if (text && !isPersistent && !isMultiLine && vimNotificationRef) {
+				vimNotificationRef(text, options?.duration);
+				return () => {};
+			}
+			return originalOpenNotification(template, options ?? {});
+		};
+
 		cm.on('vim-mode-change', (evt: { mode?: string; subMode?: string }) => {
 			if (!onVimModeChange) return;
 			if (evt?.mode === 'insert') {
@@ -97,6 +122,7 @@
 		return EditorState.create({
 			doc: docText,
 			extensions: [
+				panelCompartment.of(panelContainerEl ? panels({ bottomContainer: panelContainerEl }) : []),
 				vimCompartment.of(initialVim ? vim() : []),
 				drawSelection(),
 				markdown({ base: markdownLanguage, extensions: GFM }),
@@ -258,6 +284,19 @@
 			if (onVimModeChange) {
 				onVimModeChange(enabled ? readVimModeLabel(view) : '');
 			}
+		});
+	});
+
+	// Sync dedicated Vim panel container above the floating edit dock
+	$effect(() => {
+		const container = panelContainerEl;
+		untrack(() => {
+			if (!view) return;
+			view.dispatch({
+				effects: panelCompartment.reconfigure(
+					container ? panels({ bottomContainer: container }) : []
+				)
+			});
 		});
 	});
 

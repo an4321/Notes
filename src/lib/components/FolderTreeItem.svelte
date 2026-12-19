@@ -3,6 +3,16 @@
 	import { cubicOut } from 'svelte/easing';
 	import type { FolderDTO, NoteDTO } from '#lib/types.ts';
 	import { formatShortDate } from '#lib/dates.ts';
+	import {
+		ChevronRightIcon,
+		ComposeIcon,
+		FileTextIcon,
+		FolderIcon,
+		FolderPlusIcon,
+		PencilIcon,
+		PinIcon,
+		TrashIcon
+	} from '#lib/icons/index.ts';
 	import Self from './FolderTreeItem.svelte';
 
 	interface Props {
@@ -99,34 +109,14 @@
 			class="flex h-4 w-4 shrink-0 items-center justify-center rounded text-[var(--notes-text-muted)] transition hover:text-[var(--notes-text)]"
 			aria-label={isExpanded ? `Collapse ${folder.name}` : `Expand ${folder.name}`}
 		>
-			<svg
+			<ChevronRightIcon
 				class="h-3 w-3 transition-transform duration-150 {isExpanded ? 'rotate-90' : ''}"
-				viewBox="0 0 24 24"
-				fill="none"
-				stroke="currentColor"
-				stroke-width="2.4"
-				stroke-linecap="round"
-				stroke-linejoin="round"
-			>
-				<path d="m9 18 6-6-6-6" />
-			</svg>
+			/>
 		</button>
 
 		{#if editing}
 			<div class="flex min-w-0 flex-1 items-center gap-1.5">
-				<svg
-					class="h-4 w-4 shrink-0 text-[var(--notes-accent)]"
-					viewBox="0 0 24 24"
-					fill="none"
-					stroke="currentColor"
-					stroke-width="1.8"
-					stroke-linecap="round"
-					stroke-linejoin="round"
-				>
-					<path
-						d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"
-					/>
-				</svg>
+				<FolderIcon class="h-4 w-4 shrink-0 text-[var(--notes-accent)]" />
 				<input
 					bind:this={renameInput}
 					bind:value={draftName}
@@ -151,19 +141,7 @@
 				ondblclick={startRename}
 				class="flex min-w-0 flex-1 items-center gap-2 text-left"
 			>
-				<svg
-					class="h-4 w-4 shrink-0 text-[var(--notes-accent)]"
-					viewBox="0 0 24 24"
-					fill="none"
-					stroke="currentColor"
-					stroke-width="1.8"
-					stroke-linecap="round"
-					stroke-linejoin="round"
-				>
-					<path
-						d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"
-					/>
-				</svg>
+				<FolderIcon class="h-4 w-4 shrink-0 text-[var(--notes-accent)]" />
 				<span class="truncate font-medium">{folder.name}</span>
 			</button>
 
@@ -187,10 +165,7 @@
 					aria-label={`New note in ${folder.name}`}
 					class="rounded p-1 text-[var(--notes-text-secondary)] transition hover:bg-black/10 hover:text-[var(--notes-accent)] dark:hover:bg-white/10"
 				>
-					<svg class="h-3.5 w-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-						<path d="M12 20h9" />
-						<path d="M16.376 3.622a1 1 0 0 1 3.002 3.002L7.368 18.635a2 2 0 0 1-.855.506l-2.872.838a.5.5 0 0 1-.62-.62l.838-2.872a2 2 0 0 1 .506-.854z" />
-					</svg>
+					<ComposeIcon class="h-3.5 w-3.5" />
 				</button>
 
 				{#if !folder.isDefault}
@@ -204,10 +179,7 @@
 						aria-label={`New subfolder in ${folder.name}`}
 						class="rounded p-1 text-[var(--notes-text-secondary)] transition hover:bg-black/10 hover:text-[var(--notes-text)] dark:hover:bg-white/10"
 					>
-						<svg class="h-3.5 w-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-							<path d="M12 10v6M9 13h6" />
-							<path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z" />
-						</svg>
+						<FolderPlusIcon class="h-3.5 w-3.5" strokeWidth={2} />
 					</button>
 					<button
 						type="button"
@@ -216,9 +188,7 @@
 						aria-label={`Rename ${folder.name}`}
 						class="rounded p-1 text-[var(--notes-text-secondary)] transition hover:bg-black/10 hover:text-[var(--notes-text)] dark:hover:bg-white/10"
 					>
-						<svg class="h-3.5 w-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-							<path d="M17 3a2.85 2.83 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5Z" />
-						</svg>
+						<PencilIcon class="h-3.5 w-3.5" />
 					</button>
 					<button
 						type="button"
@@ -230,9 +200,7 @@
 						aria-label={`Delete ${folder.name}`}
 						class="rounded p-1 text-[var(--notes-text-secondary)] transition hover:bg-red-500/15 hover:text-[var(--notes-danger)]"
 					>
-						<svg class="h-3.5 w-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-							<path d="M3 6h18M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2m3 0v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6h14Z" />
-						</svg>
+						<TrashIcon class="h-3.5 w-3.5" strokeWidth={2} />
 					</button>
 				{/if}
 			</div>
@@ -280,24 +248,9 @@
 						class="flex min-w-0 flex-1 items-center gap-2 text-left"
 					>
 						{#if item.isPinned}
-							<svg
-								class="h-3 w-3 shrink-0 text-[var(--notes-accent)]"
-								viewBox="0 0 24 24"
-								fill="currentColor"
-							>
-								<path d="M16 3a1 1 0 0 1 .894.553l1.447 2.894A2 2 0 0 1 18.5 7.34V10l2.293 2.293A1 1 0 0 1 20.086 14H13v6a1 1 0 1 1-2 0v-6H3.914a1 1 0 0 1-.707-1.707L5.5 10V7.34a2 2 0 0 1 .159-.893l1.447-2.894A1 1 0 0 1 8 3h8Z" />
-							</svg>
+							<PinIcon class="h-3 w-3 shrink-0 text-[var(--notes-accent)]" solid={true} />
 						{:else}
-							<svg
-								class="h-3.5 w-3.5 shrink-0 text-[var(--notes-text-muted)]"
-								viewBox="0 0 24 24"
-								fill="none"
-								stroke="currentColor"
-								stroke-width="1.8"
-							>
-								<path d="M14.5 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7.5L14.5 2z" />
-								<polyline points="14 2 14 8 20 8" />
-							</svg>
+							<FileTextIcon class="h-3.5 w-3.5 shrink-0 text-[var(--notes-text-muted)]" />
 						{/if}
 						<span class="min-w-0 flex-1 truncate text-[13px] {isSelected ? 'font-medium' : ''}">
 							{item.title.trim() || 'New Note'}
@@ -324,15 +277,7 @@
 								? 'text-[var(--notes-accent)]'
 								: 'text-[var(--notes-text-secondary)]'}"
 						>
-							<svg
-								class="h-3 w-3"
-								viewBox="0 0 24 24"
-								fill={item.isPinned ? 'currentColor' : 'none'}
-								stroke="currentColor"
-								stroke-width="2"
-							>
-								<path d="M12 17v5M9 10.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H8a2 2 0 0 0 0 4 1 1 0 0 1 1 1z" />
-							</svg>
+							<PinIcon class="h-3 w-3" strokeWidth={2} filled={item.isPinned} />
 						</button>
 						<button
 							type="button"
@@ -344,9 +289,7 @@
 							aria-label={`Delete ${item.title.trim() || 'note'}`}
 							class="rounded p-1 text-[var(--notes-text-secondary)] transition hover:bg-red-500/15 hover:text-[var(--notes-danger)]"
 						>
-							<svg class="h-3 w-3" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-								<path d="M3 6h18M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2m3 0v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6h14Z" />
-							</svg>
+							<TrashIcon class="h-3 w-3" strokeWidth={2} />
 						</button>
 					</div>
 				</div>

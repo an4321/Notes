@@ -6,6 +6,7 @@
 	import type { EditorMode, FolderDTO, NoteDTO, ThemePreference } from '#lib/types.ts';
 	import Sidebar from '#lib/components/Sidebar.svelte';
 	import MarkdownEditor from '#lib/components/MarkdownEditor.svelte';
+	import SearchModal from '#lib/components/SearchModal.svelte';
 
 	let { data }: { data: PageData } = $props();
 
@@ -14,7 +15,7 @@
 	let notes = $state<NoteDTO[]>([]);
 	let activeFolderId = $state<string | null>(null);
 	let selectedNoteId = $state<string | null>(null);
-	let searchQuery = $state('');
+	let searchOpen = $state(false);
 	let editorMode = $state<EditorMode>('edit');
 	let sidebarOpen = $state(true);
 	let sidebarPeek = $state(false);
@@ -42,8 +43,6 @@
 		onConfirm: () => Promise<void>;
 	} | null>(null);
 	let confirmBusy = $state(false);
-
-	let searchInputRef: HTMLInputElement | undefined = $state();
 
 	// Auto-save debounce state
 	let pendingSaveNoteId: string | null = null;
@@ -113,11 +112,9 @@
 			const mod = e.metaKey || e.ctrlKey;
 			if (mod && e.key.toLowerCase() === 'k') {
 				e.preventDefault();
-				sidebarOpen = true;
-				queueMicrotask(() => {
-					searchInputRef?.focus();
-					searchInputRef?.select();
-				});
+				sidebarPeek = false;
+				mobileSidebarOpen = false;
+				searchOpen = !searchOpen;
 			} else if (mod && e.key.toLowerCase() === 's') {
 				e.preventDefault();
 				void flushPendingSave();
@@ -177,12 +174,19 @@
 		sidebarOpen = !sidebarOpen;
 	}
 
-	function showToast(message: string, undo?: () => void) {
+	function showToast(message: string, undo?: () => void, duration?: number) {
 		if (toastTimer) clearTimeout(toastTimer);
 		toast = { message, undo };
+		const timeout = duration ?? (undo ? 4500 : 2200);
 		toastTimer = setTimeout(() => {
 			toast = null;
-		}, 4500);
+		}, timeout);
+	}
+
+	function openSearchModal() {
+		sidebarPeek = false;
+		mobileSidebarOpen = false;
+		searchOpen = true;
 	}
 
 	function expandFolderAndAncestors(folderId: string | null) {
@@ -301,6 +305,7 @@
 		const target = notes.find((n) => n.id === noteId);
 		if (target && !target.deletedAt && target.folderId) {
 			activeFolderId = target.folderId;
+			expandFolderAndAncestors(target.folderId);
 		}
 		mobileSidebarOpen = false;
 	}
@@ -586,11 +591,9 @@
 			{activeFolderId}
 			{selectedNoteId}
 			{expandedIds}
-			{searchQuery}
 			{themePreference}
 			{vimEnabled}
-			bind:searchInputRef
-			onSearchChange={(q) => (searchQuery = q)}
+			onOpenSearch={openSearchModal}
 			onToggleExpand={handleToggleExpand}
 			onSelectNote={handleSelectNote}
 			onCreateNote={handleCreateNote}
@@ -645,10 +648,9 @@
 				{activeFolderId}
 				{selectedNoteId}
 				{expandedIds}
-				{searchQuery}
 				{themePreference}
 				{vimEnabled}
-				onSearchChange={(q) => (searchQuery = q)}
+				onOpenSearch={openSearchModal}
 				onToggleExpand={handleToggleExpand}
 				onSelectNote={handleSelectNote}
 				onCreateNote={handleCreateNote}
@@ -685,12 +687,11 @@
 				{activeFolderId}
 				{selectedNoteId}
 				{expandedIds}
-				{searchQuery}
 				{themePreference}
 				{vimEnabled}
 				fullWidth={true}
 				onClose={() => (mobileSidebarOpen = false)}
-				onSearchChange={(q) => (searchQuery = q)}
+				onOpenSearch={openSearchModal}
 				onToggleExpand={handleToggleExpand}
 				onSelectNote={handleSelectNote}
 				onCreateNote={handleCreateNote}
@@ -732,9 +733,22 @@
 			onRestore={() => selectedNote && handleRestoreNote(selectedNote)}
 			onPermanentDelete={() => selectedNote && handleRequestPermanentDelete(selectedNote)}
 			onCreateNote={() => handleCreateNote(activeFolderId)}
+			onNotify={(message, duration) =>
+				showToast(message, undefined, duration ? Math.min(Math.max(duration, 1400), 2800) : 2000)
+			}
 		/>
 	</div>
 </div>
+
+<!-- Centered Cmd+K Quick Search Modal -->
+<SearchModal
+	open={searchOpen}
+	notes={activeNotes}
+	{folders}
+	{selectedNoteId}
+	onClose={() => (searchOpen = false)}
+	onSelectNote={handleSelectNote}
+/>
 
 <!-- Confirmation Dialog -->
 {#if confirmModal}
@@ -788,14 +802,20 @@
 	</div>
 {/if}
 
-<!-- Floating Toast -->
+<!-- Minimal Floating Toast (always above the floating edit dock) -->
 {#if toast}
 	<div
-		transition:fly={{ y: 12, duration: 180, easing: cubicOut }}
+		transition:fly={{ y: 8, duration: 160, easing: cubicOut }}
 		role="status"
-		class="fixed right-4 bottom-20 z-50 flex items-center gap-3 rounded-xl border border-[var(--notes-border)] bg-[var(--notes-editor)] px-4 py-2.5 text-sm shadow-lg md:right-5 md:bottom-5"
+		aria-live="polite"
+		class="fixed right-4 bottom-20 z-[60] flex max-w-[min(90vw,22rem)] items-center gap-2.5 rounded-full border border-[var(--notes-border)] bg-[var(--notes-toolbar)] px-3.5 py-1.5 text-xs font-medium text-[var(--notes-text)] shadow-md shadow-black/10 backdrop-blur-xl md:right-5 dark:shadow-black/45 {editorMode ===
+			'edit' &&
+		selectedNote &&
+		!selectedNote.deletedAt
+			? 'md:bottom-[5.5rem]'
+			: 'md:bottom-5'}"
 	>
-		<span class="text-[var(--notes-text)]">{toast.message}</span>
+		<span class="truncate">{toast.message}</span>
 		{#if toast.undo}
 			<button
 				type="button"
@@ -803,7 +823,7 @@
 					toast?.undo?.();
 					toast = null;
 				}}
-				class="font-semibold text-[var(--notes-accent)] hover:underline"
+				class="shrink-0 font-semibold text-[var(--notes-accent)] hover:underline"
 			>
 				Undo
 			</button>

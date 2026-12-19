@@ -19,6 +19,7 @@ import {
 } from '@codemirror/view';
 import { syntaxTree } from '@codemirror/language';
 import type { FormatAction } from '#lib/markdown.ts';
+import chevronRightSvg from '#lib/icons/chevron-right.svg?raw';
 
 export interface HeadingInfo {
 	headingIndex: number;
@@ -208,7 +209,7 @@ class HeadingFoldMarker extends GutterMarker {
 		btn.className = `cm-heading-fold-btn${this.collapsed ? ' is-collapsed' : ''}`;
 		btn.setAttribute('aria-label', this.collapsed ? 'Expand section' : 'Collapse section');
 		btn.setAttribute('aria-expanded', String(!this.collapsed));
-		btn.innerHTML = `<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="m9 18 6-6-6-6"/></svg>`;
+		btn.innerHTML = chevronRightSvg;
 		btn.onmousedown = (e) => {
 			e.preventDefault();
 			e.stopPropagation();

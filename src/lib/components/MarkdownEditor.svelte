@@ -14,6 +14,25 @@
 		type FormatAction,
 		type ParsedBlock
 	} from '#lib/markdown.ts';
+	import {
+		CheckIcon,
+		ChevronRightIcon,
+		CloseIcon,
+		ComposeIcon,
+		FileTextIcon,
+		FolderIcon,
+		FolderMoveIcon,
+		FormatIcon,
+		MenuIcon,
+		MoreHorizontalIcon,
+		PencilIcon,
+		PinIcon,
+		PlusIcon,
+		RestoreIcon,
+		ShareIcon,
+		SidebarToggleIcon,
+		TrashIcon
+	} from '#lib/icons/index.ts';
 	import CodeMirrorEditor from './CodeMirrorEditor.svelte';
 
 	interface FlatFolderOption {
@@ -41,6 +60,7 @@
 		onRestore: () => void;
 		onPermanentDelete: () => void;
 		onCreateNote: () => void;
+		onNotify: (message: string, duration?: number) => void;
 	}
 
 	let {
@@ -61,13 +81,15 @@
 		onDelete,
 		onRestore,
 		onPermanentDelete,
-		onCreateNote
+		onCreateNote,
+		onNotify
 	}: Props = $props();
 
 	const COLLAPSED_STORAGE_KEY = 'magpie-collapsed-headings';
 
 	let cmEditorRef: CodeMirrorEditor | undefined = $state();
 	let titleInputEl: HTMLInputElement | undefined = $state();
+	let vimPanelHostEl: HTMLDivElement | undefined = $state();
 	let moveModalOpen = $state(false);
 	let mobileActionsOpen = $state(false);
 	let mobileActionsEl: HTMLDivElement | undefined = $state();
@@ -406,122 +428,30 @@
 			return {
 				label: 'Insert',
 				pillClass:
-					'border-emerald-500/25 bg-emerald-500/12 text-emerald-700 dark:text-emerald-300',
-				dotClass: 'bg-emerald-500'
+					'border-emerald-500/25 bg-emerald-500/12 text-emerald-700 dark:text-emerald-300'
 			};
 		}
 		if (vimStatus === 'VISUAL' || vimStatus === 'V-LINE' || vimStatus === 'V-BLOCK') {
 			return {
 				label:
 					vimStatus === 'V-LINE' ? 'V-Line' : vimStatus === 'V-BLOCK' ? 'V-Block' : 'Visual',
-				pillClass: 'border-purple-500/25 bg-purple-500/12 text-purple-700 dark:text-purple-300',
-				dotClass: 'bg-purple-500'
+				pillClass: 'border-purple-500/25 bg-purple-500/12 text-purple-700 dark:text-purple-300'
 			};
 		}
 		if (vimStatus === 'REPLACE') {
 			return {
 				label: 'Replace',
-				pillClass: 'border-red-500/25 bg-red-500/12 text-red-700 dark:text-red-300',
-				dotClass: 'bg-red-500'
+				pillClass: 'border-red-500/25 bg-red-500/12 text-red-700 dark:text-red-300'
 			};
 		}
 		return {
 			label: 'Normal',
-			pillClass: 'border-amber-500/25 bg-amber-500/12 text-amber-700 dark:text-amber-300',
-			dotClass: 'bg-[var(--notes-accent)]'
+			pillClass: 'border-amber-500/25 bg-amber-500/12 text-amber-700 dark:text-amber-300'
 		};
 	});
 
 	const flatFormatButtons = formatGroups.flat();
 </script>
-
-{#snippet formatIcon(action: FormatAction)}
-	{#if action === 'heading'}
-		<svg class="h-5 w-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">
-			<path d="M5 5v14" />
-			<path d="M15 5v14" />
-			<path d="M5 12h10" />
-			<path d="M19 14c0-1.1.9-2 2-2s2 .9 2 2c0 .8-.5 1.4-1.2 1.9L19 19h4" />
-		</svg>
-	{:else if action === 'bold'}
-		<svg class="h-5 w-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
-			<path d="M6 4h8a4 4 0 0 1 0 8H6z" />
-			<path d="M6 12h9a4 4 0 0 1 0 8H6z" />
-		</svg>
-	{:else if action === 'italic'}
-		<svg class="h-5 w-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">
-			<line x1="19" x2="10" y1="4" y2="4" />
-			<line x1="14" x2="5" y1="20" y2="20" />
-			<line x1="15" x2="9" y1="4" y2="20" />
-		</svg>
-	{:else if action === 'strike'}
-		<svg class="h-5 w-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">
-			<path d="M16 4H9.5a3.5 3.5 0 0 0-3.2 4.9" />
-			<path d="M14 12a4 4 0 0 1 0 8H6" />
-			<line x1="4" x2="20" y1="12" y2="12" />
-		</svg>
-	{:else if action === 'checklist'}
-		<svg class="h-5 w-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-			<path d="m3 7 2 2 4-4" />
-			<path d="m3 17 2 2 4-4" />
-			<path d="M13 7h8" />
-			<path d="M13 17h8" />
-		</svg>
-	{:else if action === 'bullet'}
-		<svg class="h-5 w-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-			<circle cx="4.5" cy="6.5" r="1.3" fill="currentColor" stroke="none" />
-			<circle cx="4.5" cy="12" r="1.3" fill="currentColor" stroke="none" />
-			<circle cx="4.5" cy="17.5" r="1.3" fill="currentColor" stroke="none" />
-			<path d="M9 6.5h11" />
-			<path d="M9 12h11" />
-			<path d="M9 17.5h11" />
-		</svg>
-	{:else if action === 'number'}
-		<svg class="h-5 w-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-			<path d="M10 6h11" />
-			<path d="M10 12h11" />
-			<path d="M10 18h11" />
-			<path d="M4 6h1v4" />
-			<path d="M4 10h2" />
-			<path d="M6 18H4c0-1 2-2 2-3s-1-1.5-2-1" />
-		</svg>
-	{:else if action === 'quote'}
-		<svg class="h-5 w-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-			<path d="M10 11H6a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h3a1 1 0 0 1 1 1v6c0 2.667-1.333 4.333-4 5" />
-			<path d="M19 11h-4a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h3a1 1 0 0 1 1 1v6c0 2.667-1.333 4.333-4 5" />
-		</svg>
-	{:else if action === 'code'}
-		<svg class="h-5 w-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-			<polyline points="16 18 22 12 16 6" />
-			<polyline points="8 6 2 12 8 18" />
-		</svg>
-	{:else if action === 'codeblock'}
-		<svg class="h-5 w-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-			<rect width="18" height="16" x="3" y="4" rx="2.5" />
-			<path d="m7.5 9.5 3 2.5-3 2.5" />
-			<path d="M13 14.5h3.5" />
-		</svg>
-	{:else if action === 'link'}
-		<svg class="h-5 w-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-			<path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71" />
-			<path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71" />
-		</svg>
-	{:else if action === 'table'}
-		<svg class="h-5 w-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-			<rect width="18" height="16" x="3" y="4" rx="2" />
-			<path d="M3 10h18" />
-			<path d="M3 15h18" />
-			<path d="M9 4v16" />
-			<path d="M15 4v16" />
-		</svg>
-	{:else if action === 'hr'}
-		<svg class="h-5 w-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-			<path d="M6 6h12" opacity="0.4" />
-			<path d="M3 12h18" stroke-width="2.4" />
-			<path d="M6 18h12" opacity="0.4" />
-		</svg>
-	{/if}
-{/snippet}
 
 <svelte:window
 	onclick={(e) => {
@@ -551,10 +481,7 @@
 				aria-label={sidebarOpen ? 'Hide sidebar' : 'Show sidebar'}
 				class="inline-flex rounded-lg p-1.5 text-[var(--notes-text-secondary)] transition hover:bg-[var(--notes-hover)] hover:text-[var(--notes-text)]"
 			>
-				<svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
-					<rect width="18" height="18" x="3" y="3" rx="2" />
-					<path d="M9 3v18" />
-				</svg>
+				<SidebarToggleIcon class="h-4 w-4" />
 			</button>
 
 			{#if note && !isTrashed}
@@ -562,17 +489,7 @@
 					class="flex max-w-[200px] items-center gap-1.5 rounded-lg px-2 py-1 text-xs font-medium text-[var(--notes-text-secondary)] select-none"
 					title={`Folder: ${currentFolderName}`}
 				>
-					<svg
-						class="h-3.5 w-3.5 shrink-0 text-[var(--notes-accent)]"
-						viewBox="0 0 24 24"
-						fill="none"
-						stroke="currentColor"
-						stroke-width="1.9"
-					>
-						<path
-							d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"
-						/>
-					</svg>
+					<FolderIcon class="h-3.5 w-3.5 shrink-0 text-[var(--notes-accent)]" strokeWidth={1.9} />
 					<span class="truncate">{currentFolderName}</span>
 				</div>
 			{/if}
@@ -588,11 +505,7 @@
 					aria-label="Move note to folder"
 					class="rounded-lg p-1.5 text-[var(--notes-text-secondary)] transition hover:bg-[var(--notes-hover)] hover:text-[var(--notes-text)]"
 				>
-					<svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
-						<path d="M2 9V5a2 2 0 0 1 2-2h3.9a2 2 0 0 1 1.69.9l.81 1.2a2 2 0 0 0 1.67.9H20a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2v-1" />
-						<path d="M2 13h10" />
-						<path d="m9 16 3-3-3-3" />
-					</svg>
+					<FolderMoveIcon class="h-4 w-4" />
 				</button>
 
 				<button
@@ -604,15 +517,7 @@
 						? 'text-[var(--notes-accent)]'
 						: 'text-[var(--notes-text-secondary)] hover:text-[var(--notes-text)]'}"
 				>
-					<svg
-						class="h-4 w-4"
-						viewBox="0 0 24 24"
-						fill={note.isPinned ? 'currentColor' : 'none'}
-						stroke="currentColor"
-						stroke-width="1.8"
-					>
-						<path d="M12 17v5M9 10.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H8a2 2 0 0 0 0 4 1 1 0 0 1 1 1z" />
-					</svg>
+					<PinIcon class="h-4 w-4" filled={note.isPinned} />
 				</button>
 
 				<button
@@ -622,11 +527,7 @@
 					aria-label="Share or export note"
 					class="rounded-lg p-1.5 text-[var(--notes-text-secondary)] transition hover:bg-[var(--notes-hover)] hover:text-[var(--notes-text)]"
 				>
-					<svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
-						<path d="M4 12v8a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-8" />
-						<polyline points="16 6 12 2 8 6" />
-						<line x1="12" x2="12" y1="2" y2="15" />
-					</svg>
+					<ShareIcon class="h-4 w-4" />
 				</button>
 
 				<button
@@ -636,9 +537,7 @@
 					aria-label="Delete note"
 					class="rounded-lg p-1.5 text-[var(--notes-text-secondary)] transition hover:bg-red-500/10 hover:text-[var(--notes-danger)]"
 				>
-					<svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
-						<path d="M3 6h18M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2m3 0v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6h14Z" />
-					</svg>
+					<TrashIcon class="h-4 w-4" strokeWidth={1.8} />
 				</button>
 			{/if}
 
@@ -653,9 +552,7 @@
 						aria-label="Edit note"
 						class="inline-flex h-7 items-center gap-1.5 rounded-full border border-[var(--notes-border)] bg-[var(--notes-surface)] px-2.5 text-xs font-medium text-[var(--notes-text)] transition hover:border-[var(--notes-accent)] hover:text-[var(--notes-accent)]"
 					>
-						<svg class="h-3.5 w-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-							<path d="M17 3a2.85 2.83 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5Z" />
-						</svg>
+						<PencilIcon class="h-3.5 w-3.5" />
 						<span>Edit</span>
 					</button>
 				{:else}
@@ -666,17 +563,7 @@
 						aria-label="Done editing (open view mode)"
 						class="inline-flex h-7 w-7 items-center justify-center rounded-full bg-[var(--notes-accent)] text-white shadow-xs transition hover:bg-[var(--notes-accent-hover)] dark:text-[#1c1c1e]"
 					>
-						<svg
-							class="h-4 w-4"
-							viewBox="0 0 24 24"
-							fill="none"
-							stroke="currentColor"
-							stroke-width="2.6"
-							stroke-linecap="round"
-							stroke-linejoin="round"
-						>
-							<path d="M20 6 9 17l-5-5" />
-						</svg>
+						<CheckIcon class="h-4 w-4" strokeWidth={2.6} />
 					</button>
 				{/if}
 			{/if}
@@ -689,12 +576,7 @@
 			<div
 				class="mb-4 flex h-14 w-14 items-center justify-center rounded-2xl bg-[var(--notes-surface)] text-[var(--notes-accent)]"
 			>
-				<svg class="h-7 w-7" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6">
-					<path d="M14.5 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7.5L14.5 2z" />
-					<polyline points="14 2 14 8 20 8" />
-					<line x1="8" x2="16" y1="13" y2="13" />
-					<line x1="8" x2="13" y1="17" y2="17" />
-				</svg>
+				<FileTextIcon class="h-7 w-7" strokeWidth={1.6} lines={true} />
 			</div>
 			<h3 class="text-base font-semibold text-[var(--notes-text)]">No Note Selected</h3>
 			<p class="mt-1 max-w-xs text-sm text-[var(--notes-text-secondary)]">
@@ -780,7 +662,7 @@
 					<!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
 					<h1
 						onclick={enterEditAtTitle}
-						class="mb-5 cursor-text text-2xl font-bold tracking-tight text-[var(--notes-text)] md:text-[1.75rem]"
+						class="mb-5 cursor-text text-2xl leading-tight font-bold tracking-tight text-[var(--notes-text)] md:text-[1.75rem]"
 					>
 						{note.title.trim() || 'Untitled Note'}
 					</h1>
@@ -798,7 +680,7 @@
 						}}
 						placeholder="Title"
 						aria-label="Note title"
-						class="mb-4 w-full bg-transparent text-2xl font-bold tracking-tight text-[var(--notes-text)] placeholder-[var(--notes-text-muted)] outline-none md:text-[1.75rem]"
+						class="mb-5 w-full border-0 bg-transparent p-0 text-2xl leading-tight font-bold tracking-tight text-[var(--notes-text)] placeholder-[var(--notes-text-muted)] outline-none md:text-[1.75rem]"
 					/>
 				{/if}
 
@@ -834,19 +716,12 @@
 															? 'text-[var(--notes-accent)] opacity-100'
 															: 'text-[var(--notes-text-muted)] opacity-55 hover:text-[var(--notes-text)] hover:opacity-100 group-hover/heading:opacity-100'}"
 													>
-														<svg
+														<ChevronRightIcon
 															class="h-3.5 w-3.5 transition-transform duration-150 {item.isCollapsed
 																? ''
 																: 'rotate-90'}"
-															viewBox="0 0 24 24"
-															fill="none"
-															stroke="currentColor"
-															stroke-width="2.5"
-															stroke-linecap="round"
-															stroke-linejoin="round"
-														>
-															<path d="m9 18 6-6-6-6" />
-														</svg>
+															strokeWidth={2.5}
+														/>
 													</button>
 												{/if}
 												<!-- svelte-ignore a11y_click_events_have_key_events -->
@@ -885,9 +760,11 @@
 							value={note.content}
 							{collapsedHeadingIndices}
 							{vimEnabled}
+							panelContainerEl={vimPanelHostEl}
 							onChange={onContentChange}
 							onCollapsedChange={handleCollapsedChange}
 							onVimModeChange={(m) => (vimStatus = m)}
+							onVimNotification={onNotify}
 							onSaveCommand={onSaveNow}
 						/>
 
@@ -917,10 +794,9 @@
 				>
 					{#if vimEnabled && vimStatus}
 						<span
-							class="inline-flex h-9 min-w-[5.75rem] shrink-0 items-center justify-center gap-2 rounded-xl border px-3 text-[13px] font-semibold transition-colors select-none {vimBadge.pillClass}"
+							class="inline-flex h-9 min-w-[5rem] shrink-0 items-center justify-center rounded-xl border px-3 text-[13px] font-semibold transition-colors select-none {vimBadge.pillClass}"
 							aria-label={`Vim ${vimBadge.label} mode`}
 						>
-							<span class="h-2 w-2 shrink-0 rounded-full {vimBadge.dotClass}"></span>
 							<span class="leading-none">{vimBadge.label}</span>
 						</span>
 						<div class="mx-1 h-6 w-px bg-[var(--notes-border)]" aria-hidden="true"></div>
@@ -953,7 +829,7 @@
 									{/if}
 								</span>
 
-								{@render formatIcon(btn.action)}
+								<FormatIcon action={btn.action} class="h-5 w-5" />
 							</button>
 						{/each}
 					{/each}
@@ -961,6 +837,12 @@
 			</div>
 		{/if}
 	{/if}
+
+	<!-- Dedicated Floating Overlay for Vim :ex / /search Panels (always above the edit dock) -->
+	<div
+		bind:this={vimPanelHostEl}
+		class="magpie-vim-panel-host pointer-events-none absolute inset-x-0 bottom-20 z-30 flex justify-center px-4 md:bottom-[5.5rem]"
+	></div>
 
 	<!-- Mobile 3-Section Floating Bottom Bar -->
 	<div
@@ -974,11 +856,7 @@
 			aria-label="Open folders and notes menu"
 			class="pointer-events-auto flex h-12 w-12 shrink-0 items-center justify-center rounded-full border border-[var(--notes-border)] bg-[var(--notes-toolbar)] text-[var(--notes-text)] shadow-lg shadow-black/10 backdrop-blur-xl transition active:scale-95 dark:shadow-black/50"
 		>
-			<svg class="h-5 w-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
-				<path d="M4 7h16" />
-				<path d="M4 12h16" />
-				<path d="M4 17h16" />
-			</svg>
+			<MenuIcon class="h-5 w-5" />
 		</button>
 
 		<!-- Section 2: Center Floating Pill -->
@@ -999,11 +877,7 @@
 						}}
 						class="flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-left text-sm font-medium text-[var(--notes-text)] transition active:bg-[var(--notes-hover)]"
 					>
-						<svg class="h-[18px] w-[18px] text-[var(--notes-text-secondary)]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
-							<path d="M2 9V5a2 2 0 0 1 2-2h3.9a2 2 0 0 1 1.69.9l.81 1.2a2 2 0 0 0 1.67.9H20a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2v-1" />
-							<path d="M2 13h10" />
-							<path d="m9 16 3-3-3-3" />
-						</svg>
+						<FolderMoveIcon class="h-[18px] w-[18px] text-[var(--notes-text-secondary)]" strokeWidth={1.9} />
 						<span>Move to Folder</span>
 					</button>
 
@@ -1016,17 +890,13 @@
 						}}
 						class="flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-left text-sm font-medium text-[var(--notes-text)] transition active:bg-[var(--notes-hover)]"
 					>
-						<svg
+						<PinIcon
 							class="h-[18px] w-[18px] {note.isPinned
 								? 'text-[var(--notes-accent)]'
 								: 'text-[var(--notes-text-secondary)]'}"
-							viewBox="0 0 24 24"
-							fill={note.isPinned ? 'currentColor' : 'none'}
-							stroke="currentColor"
-							stroke-width="1.9"
-						>
-							<path d="M12 17v5M9 10.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H8a2 2 0 0 0 0 4 1 1 0 0 1 1 1z" />
-						</svg>
+							strokeWidth={1.9}
+							filled={note.isPinned}
+						/>
 						<span>{note.isPinned ? 'Unpin Note' : 'Pin Note'}</span>
 					</button>
 
@@ -1039,11 +909,7 @@
 						}}
 						class="flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-left text-sm font-medium text-[var(--notes-text)] transition active:bg-[var(--notes-hover)]"
 					>
-						<svg class="h-[18px] w-[18px] text-[var(--notes-text-secondary)]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
-							<path d="M4 12v8a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-8" />
-							<polyline points="16 6 12 2 8 6" />
-							<line x1="12" x2="12" y1="2" y2="15" />
-						</svg>
+						<ShareIcon class="h-[18px] w-[18px] text-[var(--notes-text-secondary)]" strokeWidth={1.9} />
 						<span>Share Note</span>
 					</button>
 
@@ -1058,9 +924,7 @@
 						}}
 						class="flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-left text-sm font-medium text-[var(--notes-danger)] transition active:bg-red-500/10"
 					>
-						<svg class="h-[18px] w-[18px]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9">
-							<path d="M3 6h18M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2m3 0v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6h14Z" />
-						</svg>
+						<TrashIcon class="h-[18px] w-[18px]" strokeWidth={1.9} />
 						<span>Delete Note</span>
 					</button>
 				</div>
@@ -1075,9 +939,7 @@
 						onclick={onCreateNote}
 						class="flex h-full w-full items-center justify-center gap-2 px-4 text-sm font-semibold text-[var(--notes-accent)]"
 					>
-						<svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
-							<path d="M12 5v14M5 12h14" />
-						</svg>
+						<PlusIcon class="h-4 w-4" />
 						<span>New Note</span>
 					</button>
 				{:else if isTrashed}
@@ -1087,10 +949,7 @@
 							onclick={onRestore}
 							class="flex items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-semibold text-[var(--notes-accent)] active:bg-[var(--notes-hover)]"
 						>
-							<svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-								<path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8" />
-								<path d="M3 3v5h5" />
-							</svg>
+							<RestoreIcon class="h-4 w-4" />
 							<span>Recover</span>
 						</button>
 						<div class="h-5 w-px bg-[var(--notes-border)]"></div>
@@ -1099,9 +958,7 @@
 							onclick={onPermanentDelete}
 							class="flex items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-semibold text-[var(--notes-danger)] active:bg-red-500/10"
 						>
-							<svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-								<path d="M3 6h18M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2m3 0v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6h14Z" />
-							</svg>
+							<TrashIcon class="h-4 w-4" strokeWidth={2} />
 							<span>Delete</span>
 						</button>
 					</div>
@@ -1109,17 +966,7 @@
 					<!-- View Mode Pill: Current Folder Name + Options Menu Button -->
 					<div class="flex h-full w-full items-center justify-between gap-2 pr-1.5 pl-4">
 						<div class="flex min-w-0 flex-1 items-center gap-2.5 text-[15px] font-medium text-[var(--notes-text)] select-none">
-							<svg
-								class="h-5 w-5 shrink-0 text-[var(--notes-accent)]"
-								viewBox="0 0 24 24"
-								fill="none"
-								stroke="currentColor"
-								stroke-width="2"
-							>
-								<path
-									d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"
-								/>
-							</svg>
+							<FolderIcon class="h-5 w-5 shrink-0 text-[var(--notes-accent)]" strokeWidth={2} />
 							<span class="truncate">{currentFolderName}</span>
 						</div>
 
@@ -1133,11 +980,7 @@
 								? 'bg-[var(--notes-hover)] text-[var(--notes-accent)]'
 								: 'text-[var(--notes-text-secondary)] hover:bg-[var(--notes-hover)]'}"
 						>
-							<svg class="h-5 w-5" viewBox="0 0 24 24" fill="currentColor">
-								<circle cx="5" cy="12" r="1.8" />
-								<circle cx="12" cy="12" r="1.8" />
-								<circle cx="19" cy="12" r="1.8" />
-							</svg>
+							<MoreHorizontalIcon class="h-5 w-5" />
 						</button>
 					</div>
 				{:else}
@@ -1146,10 +989,9 @@
 						{#if vimEnabled && vimStatus}
 							<div class="flex shrink-0 items-center pl-2">
 								<span
-									class="inline-flex h-8 min-w-[5.1rem] items-center justify-center gap-1.5 rounded-full border px-2.5 text-xs font-semibold transition-colors select-none {vimBadge.pillClass}"
+									class="inline-flex h-8 min-w-[4.5rem] items-center justify-center rounded-full border px-2.5 text-xs font-semibold transition-colors select-none {vimBadge.pillClass}"
 									aria-label={`Vim ${vimBadge.label} mode`}
 								>
-									<span class="h-1.5 w-1.5 shrink-0 rounded-full {vimBadge.dotClass}"></span>
 									<span class="leading-none">{vimBadge.label}</span>
 								</span>
 								<div class="ml-2 h-5 w-px bg-[var(--notes-border)]" aria-hidden="true"></div>
@@ -1168,7 +1010,7 @@
 									aria-label={btn.title}
 									class="flex h-10 w-10 shrink-0 items-center justify-center rounded-full text-[var(--notes-text-secondary)] transition active:scale-90 active:bg-[var(--notes-hover)] active:text-[var(--notes-text)]"
 								>
-									{@render formatIcon(btn.action)}
+									<FormatIcon action={btn.action} class="h-5 w-5" />
 								</button>
 							{/each}
 						</div>
@@ -1186,9 +1028,7 @@
 					aria-label="Edit note"
 					class="pointer-events-auto flex h-12 w-12 shrink-0 items-center justify-center rounded-full border border-[var(--notes-border)] bg-[var(--notes-toolbar)] text-[var(--notes-accent)] shadow-lg shadow-black/10 backdrop-blur-xl transition active:scale-95 dark:shadow-black/50"
 				>
-					<svg class="h-5 w-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-						<path d="M17 3a2.85 2.83 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5Z" />
-					</svg>
+					<PencilIcon class="h-5 w-5" />
 				</button>
 			{:else}
 				<button
@@ -1197,17 +1037,7 @@
 					aria-label="Done editing (open view mode)"
 					class="pointer-events-auto flex h-12 w-12 shrink-0 items-center justify-center rounded-full bg-[var(--notes-accent)] text-white shadow-lg shadow-black/15 transition active:scale-95 dark:text-[#1c1c1e]"
 				>
-					<svg
-						class="h-5 w-5"
-						viewBox="0 0 24 24"
-						fill="none"
-						stroke="currentColor"
-						stroke-width="2.6"
-						stroke-linecap="round"
-						stroke-linejoin="round"
-					>
-						<path d="M20 6 9 17l-5-5" />
-					</svg>
+					<CheckIcon class="h-5 w-5" strokeWidth={2.6} />
 				</button>
 			{/if}
 		{:else}
@@ -1217,10 +1047,7 @@
 				aria-label="Create new note"
 				class="pointer-events-auto flex h-12 w-12 shrink-0 items-center justify-center rounded-full bg-[var(--notes-accent)] text-white shadow-lg shadow-black/15 transition active:scale-95 dark:text-[#1c1c1e]"
 			>
-				<svg class="h-5 w-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
-					<path d="M12 20h9" />
-					<path d="M16.376 3.622a1 1 0 0 1 3.002 3.002L7.368 18.635a2 2 0 0 1-.855.506l-2.872.838a.5.5 0 0 1-.62-.62l.838-2.872a2 2 0 0 1 .506-.854z" />
-				</svg>
+				<ComposeIcon class="h-5 w-5" strokeWidth={2.2} />
 			</button>
 		{/if}
 	</div>
@@ -1260,9 +1087,7 @@
 						aria-label="Close move modal"
 						class="rounded-lg p-1.5 text-[var(--notes-text-muted)] transition hover:bg-[var(--notes-hover)] hover:text-[var(--notes-text)]"
 					>
-						<svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-							<path d="M18 6 6 18M6 6l12 12" />
-						</svg>
+						<CloseIcon class="h-4 w-4" />
 					</button>
 				</div>
 
@@ -1284,32 +1109,10 @@
 									aria-hidden="true"
 								></span>
 							{/each}
-							<svg
-								class="h-4 w-4 shrink-0 text-[var(--notes-accent)]"
-								viewBox="0 0 24 24"
-								fill="none"
-								stroke="currentColor"
-								stroke-width="1.8"
-								stroke-linecap="round"
-								stroke-linejoin="round"
-							>
-								<path
-									d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"
-								/>
-							</svg>
+							<FolderIcon class="h-4 w-4 shrink-0 text-[var(--notes-accent)]" />
 							<span class="min-w-0 flex-1 truncate">{opt.name}</span>
 							{#if isCurrent}
-								<svg
-									class="h-4 w-4 shrink-0 text-[var(--notes-accent)]"
-									viewBox="0 0 24 24"
-									fill="none"
-									stroke="currentColor"
-									stroke-width="2.5"
-									stroke-linecap="round"
-									stroke-linejoin="round"
-								>
-									<path d="M20 6 9 17l-5-5" />
-								</svg>
+								<CheckIcon class="h-4 w-4 shrink-0 text-[var(--notes-accent)]" strokeWidth={2.5} />
 							{/if}
 						</button>
 					{/each}

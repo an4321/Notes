@@ -3,8 +3,18 @@
 	import { fly, slide } from 'svelte/transition';
 	import { cubicOut } from 'svelte/easing';
 	import type { FolderDTO, NoteDTO, ThemePreference, UserSummary } from '#lib/types.ts';
-	import { daysRemainingInTrash, formatShortDate } from '#lib/dates.ts';
-	import { stripMarkdown } from '#lib/markdown.ts';
+	import { daysRemainingInTrash } from '#lib/dates.ts';
+	import {
+		ChevronRightIcon,
+		ChevronUpIcon,
+		CloseIcon,
+		ComposeIcon,
+		FolderPlusIcon,
+		RestoreIcon,
+		SearchIcon,
+		SignOutIcon,
+		TrashIcon
+	} from '#lib/icons/index.ts';
 	import FolderTreeItem from './FolderTreeItem.svelte';
 
 	interface Props {
@@ -16,13 +26,11 @@
 		activeFolderId: string | null;
 		selectedNoteId: string | null;
 		expandedIds: Set<string>;
-		searchQuery: string;
 		themePreference: ThemePreference;
 		vimEnabled: boolean;
-		searchInputRef?: HTMLInputElement;
 		fullWidth?: boolean;
 		onClose?: () => void;
-		onSearchChange: (value: string) => void;
+		onOpenSearch: () => void;
 		onToggleExpand: (folderId: string) => void;
 		onSelectNote: (noteId: string) => void;
 		onCreateNote: (folderId?: string | null) => void;
@@ -47,13 +55,11 @@
 		activeFolderId,
 		selectedNoteId,
 		expandedIds,
-		searchQuery,
 		themePreference,
 		vimEnabled,
-		searchInputRef = $bindable(),
 		fullWidth = false,
 		onClose,
-		onSearchChange,
+		onOpenSearch,
 		onToggleExpand,
 		onSelectNote,
 		onCreateNote,
@@ -79,7 +85,6 @@
 	let userMenuOpen = $state(false);
 	let userSectionEl: HTMLDivElement | undefined = $state();
 
-	let folderNameById = $derived(new Map(folders.map((f) => [f.id, f.name])));
 	let defaultFolderId = $derived(folders.find((f) => f.isDefault)?.id ?? null);
 
 	let childrenMap = $derived.by(() => {
@@ -112,17 +117,6 @@
 			map.set(targetId, list);
 		}
 		return map;
-	});
-
-	let searchResults = $derived.by(() => {
-		const q = searchQuery.trim().toLowerCase();
-		if (!q) return [];
-		return activeNotes
-			.filter((n) => n.title.toLowerCase().includes(q) || n.content.toLowerCase().includes(q))
-			.sort((a, b) => {
-				if (a.isPinned !== b.isPinned) return a.isPinned ? -1 : 1;
-				return b.updatedAt - a.updatedAt;
-			});
 	});
 
 	let parentFolderName = $derived.by(() => {
@@ -205,10 +199,7 @@
 				aria-label="New Folder"
 				class="rounded-lg p-1.5 text-[var(--notes-text-secondary)] transition hover:bg-[var(--notes-hover)] hover:text-[var(--notes-text)]"
 			>
-				<svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9">
-					<path d="M12 10v6M9 13h6" />
-					<path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z" />
-				</svg>
+				<FolderPlusIcon class="h-4 w-4" />
 			</button>
 			<button
 				type="button"
@@ -217,18 +208,7 @@
 				aria-label="Create new note"
 				class="rounded-lg p-1.5 text-[var(--notes-accent)] transition hover:bg-[var(--notes-hover)]"
 			>
-				<svg
-					class="h-4 w-4"
-					viewBox="0 0 24 24"
-					fill="none"
-					stroke="currentColor"
-					stroke-width="2"
-					stroke-linecap="round"
-					stroke-linejoin="round"
-				>
-					<path d="M12 20h9" />
-					<path d="M16.376 3.622a1 1 0 0 1 3.002 3.002L7.368 18.635a2 2 0 0 1-.855.506l-2.872.838a.5.5 0 0 1-.62-.62l.838-2.872a2 2 0 0 1 .506-.854z" />
-				</svg>
+				<ComposeIcon class="h-4 w-4" />
 			</button>
 			{#if onClose}
 				<div class="mx-1 h-4 w-px bg-[var(--notes-border)]" aria-hidden="true"></div>
@@ -239,93 +219,34 @@
 					aria-label="Close folders menu"
 					class="rounded-lg p-1.5 text-[var(--notes-text-secondary)] transition hover:bg-[var(--notes-hover)] hover:text-[var(--notes-text)]"
 				>
-					<svg class="h-4.5 w-4.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
-						<path d="M18 6 6 18M6 6l12 12" />
-					</svg>
+					<CloseIcon class="h-4.5 w-4.5" />
 				</button>
 			{/if}
 		</div>
 	</div>
 
-	<!-- Search Input -->
+	<!-- Search Trigger Button (opens centered Cmd+K modal) -->
 	<div class="shrink-0 px-3 pb-2.5">
-		<div class="relative flex items-center">
-			<svg
-				class="pointer-events-none absolute left-2.5 h-3.5 w-3.5 text-[var(--notes-text-muted)]"
-				viewBox="0 0 24 24"
-				fill="none"
-				stroke="currentColor"
-				stroke-width="2"
-				stroke-linecap="round"
-				stroke-linejoin="round"
+		<button
+			type="button"
+			onclick={onOpenSearch}
+			aria-label="Search notes"
+			class="flex w-full items-center gap-2 rounded-lg border border-transparent bg-black/[0.045] px-2.5 py-1.5 text-left text-[13px] text-[var(--notes-text-muted)] transition hover:bg-black/[0.07] hover:text-[var(--notes-text-secondary)] dark:bg-white/[0.06] dark:hover:bg-white/[0.09]"
+		>
+			<SearchIcon class="h-3.5 w-3.5 shrink-0" />
+			<span class="min-w-0 flex-1 truncate">Search notes</span>
+			<kbd
+				class="rounded border border-[var(--notes-border)] bg-[var(--notes-editor)]/70 px-1.5 py-0.5 font-sans text-[10px] font-medium text-[var(--notes-text-muted)]"
 			>
-				<circle cx="11" cy="11" r="8" />
-				<path d="m21 21-4.3-4.3" />
-			</svg>
-			<input
-				bind:this={searchInputRef}
-				type="search"
-				value={searchQuery}
-				oninput={(e) => onSearchChange(e.currentTarget.value)}
-				placeholder="Search notes (⌘K)"
-				aria-label="Search notes"
-				class="w-full rounded-lg border border-transparent bg-black/[0.045] py-1.5 pr-7 pl-8 text-[13px] text-[var(--notes-text)] placeholder-[var(--notes-text-muted)] transition outline-none focus:border-[var(--notes-accent)]/60 focus:bg-[var(--notes-editor)] dark:bg-white/[0.06]"
-			/>
-			{#if searchQuery}
-				<button
-					type="button"
-					onclick={() => onSearchChange('')}
-					aria-label="Clear search"
-					class="absolute right-2 rounded p-0.5 text-[var(--notes-text-muted)] hover:text-[var(--notes-text)]"
-				>
-					<svg class="h-3.5 w-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-						<path d="M18 6 6 18M6 6l12 12" />
-					</svg>
-				</button>
-			{/if}
-		</div>
+				⌘K
+			</kbd>
+		</button>
 	</div>
 
-	<!-- Scrollable Content: Search Results OR Folders-with-Notes + Recently Deleted -->
+	<!-- Scrollable Content: Folders-with-Notes + Recently Deleted -->
 	<div class="flex-1 overflow-y-auto px-2 pb-4">
-		{#if searchQuery.trim()}
-			<div class="px-2 pb-1.5 text-[11px] font-semibold tracking-wider text-[var(--notes-text-muted)] uppercase">
-				Search Results ({searchResults.length})
-			</div>
-			{#if searchResults.length === 0}
-				<p class="px-2.5 py-6 text-center text-xs text-[var(--notes-text-muted)]">
-					No matching notes found
-				</p>
-			{:else}
-				<div class="space-y-1">
-					{#each searchResults as item (item.id)}
-						{@const isSelected = selectedNoteId === item.id}
-						{@const folderName = item.folderId ? folderNameById.get(item.folderId) : null}
-						<button
-							type="button"
-							onclick={() => onSelectNote(item.id)}
-							class="block w-full rounded-lg px-2.5 py-2 text-left transition {isSelected
-								? 'bg-[var(--notes-accent-selected)]'
-								: 'hover:bg-[var(--notes-hover)]'}"
-						>
-							<div class="truncate text-[13px] font-medium text-[var(--notes-text)]">
-								{item.title.trim() || 'New Note'}
-							</div>
-							<div class="mt-0.5 truncate text-[11.5px] text-[var(--notes-text-muted)]">
-								{stripMarkdown(item.content) || 'No additional text'}
-							</div>
-							{#if folderName}
-								<div class="mt-1 text-[10.5px] text-[var(--notes-text-secondary)]">
-									{folderName} · {formatShortDate(item.updatedAt)}
-								</div>
-							{/if}
-						</button>
-					{/each}
-				</div>
-			{/if}
-		{:else}
-			<!-- Inline New Folder Form -->
-			{#if creatingFolder}
+		<!-- Inline New Folder Form -->
+		{#if creatingFolder}
 				<form
 					transition:slide={{ duration: 160, easing: cubicOut }}
 					onsubmit={submitNewFolder}
@@ -408,28 +329,12 @@
 						class="flex min-w-0 flex-1 items-center gap-1.5 text-left text-[13px] font-medium text-[var(--notes-text)]"
 						aria-expanded={trashExpanded}
 					>
-						<svg
+						<ChevronRightIcon
 							class="h-3 w-3 shrink-0 text-[var(--notes-text-muted)] transition-transform duration-150 {trashExpanded
 								? 'rotate-90'
 								: ''}"
-							viewBox="0 0 24 24"
-							fill="none"
-							stroke="currentColor"
-							stroke-width="2.4"
-						>
-							<path d="m9 18 6-6-6-6" />
-						</svg>
-						<svg
-							class="h-4 w-4 shrink-0 text-[var(--notes-accent)]"
-							viewBox="0 0 24 24"
-							fill="none"
-							stroke="currentColor"
-							stroke-width="1.8"
-						>
-							<path d="M3 6h18" />
-							<path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6" />
-							<path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2" />
-						</svg>
+						/>
+						<TrashIcon class="h-4 w-4 shrink-0 text-[var(--notes-accent)]" strokeWidth={1.8} />
 						<span class="flex-1 truncate">Recently Deleted</span>
 						{#if trashedNotes.length > 0}
 							<span class="text-xs tabular-nums text-[var(--notes-text-muted)]">
@@ -491,10 +396,7 @@
 											aria-label="Recover note"
 											class="rounded p-1 text-[var(--notes-accent)] hover:bg-black/10 dark:hover:bg-white/10"
 										>
-											<svg class="h-3.5 w-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-												<path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8" />
-												<path d="M3 3v5h5" />
-											</svg>
+											<RestoreIcon class="h-3.5 w-3.5" />
 										</button>
 										<button
 											type="button"
@@ -506,9 +408,7 @@
 											aria-label="Delete permanently"
 											class="rounded p-1 text-[var(--notes-text-secondary)] hover:bg-red-500/15 hover:text-[var(--notes-danger)]"
 										>
-											<svg class="h-3.5 w-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-												<path d="M3 6h18M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2m3 0v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6h14Z" />
-											</svg>
+											<TrashIcon class="h-3.5 w-3.5" strokeWidth={2} />
 										</button>
 									</div>
 								</div>
@@ -517,7 +417,6 @@
 					</div>
 				{/if}
 			</div>
-		{/if}
 	</div>
 
 	<!-- Compact User Section: Shows ONLY user info; click toggles theme selector & logout -->
@@ -586,19 +485,7 @@
 						type="submit"
 						class="flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-left text-xs font-medium text-[var(--notes-danger)] transition hover:bg-red-500/10"
 					>
-						<svg
-							class="h-3.5 w-3.5"
-							viewBox="0 0 24 24"
-							fill="none"
-							stroke="currentColor"
-							stroke-width="2"
-							stroke-linecap="round"
-							stroke-linejoin="round"
-						>
-							<path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4" />
-							<polyline points="16 17 21 12 16 7" />
-							<line x1="21" x2="9" y1="12" y2="12" />
-						</svg>
+						<SignOutIcon class="h-3.5 w-3.5" />
 						<span>Sign out</span>
 					</button>
 				</form>
@@ -621,17 +508,11 @@
 				<div class="truncate text-xs font-medium text-[var(--notes-text)]">{user.name}</div>
 				<div class="truncate text-[11px] text-[var(--notes-text-muted)]">{user.email}</div>
 			</div>
-			<svg
+			<ChevronUpIcon
 				class="h-3.5 w-3.5 shrink-0 text-[var(--notes-text-muted)] transition-transform duration-150 {userMenuOpen
 					? 'rotate-180'
 					: ''}"
-				viewBox="0 0 24 24"
-				fill="none"
-				stroke="currentColor"
-				stroke-width="2"
-			>
-				<path d="m18 15-6-6-6 6" />
-			</svg>
+			/>
 		</button>
 	</div>
 </aside>

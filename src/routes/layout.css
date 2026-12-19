@@ -235,7 +235,7 @@
 	background: var(--notes-surface);
 	border: 1px solid var(--notes-border-subtle);
 	border-radius: 5px;
-	padding: 0.12rem 0.38rem;
+	padding: 0.1rem 0.35rem;
 }
 
 .notes-markdown pre {
@@ -312,6 +312,10 @@
 	margin-bottom: 0;
 }
 
+.live-block-preview > blockquote {
+	padding: 0.15rem 0 0.15rem 1rem;
+}
+
 .live-block-preview li,
 .live-block-preview li.task-item {
 	margin-top: 0.12rem;
@@ -352,13 +356,13 @@
 	line-height: inherit;
 }
 
-.magpie-cm-host .cm-content {
+.magpie-cm-host .cm-editor .cm-content {
 	padding: 0;
 	caret-color: var(--notes-accent);
 }
 
-.magpie-cm-host .cm-line {
-	padding: 1px 0;
+.magpie-cm-host .cm-editor .cm-line {
+	padding: 0;
 }
 
 .magpie-cm-host .cm-cursor,
@@ -393,12 +397,19 @@
 }
 
 /* Left-Gutter Heading Fold Chevrons (positioned outside text margin) */
-.magpie-cm-host .cm-gutters {
+.magpie-cm-host .cm-editor .cm-gutters,
+.magpie-cm-host .cm-editor .cm-gutters.cm-gutters-before {
 	background: transparent;
 	border: none;
+	border-right-width: 0;
 	min-width: 1.75rem;
 	width: 1.75rem;
 	color: var(--notes-text-muted);
+}
+
+.magpie-cm-host .cm-editor .cm-heading-fold-gutter {
+	min-width: 1.75rem;
+	width: 1.75rem;
 }
 
 .magpie-cm-host .cm-heading-fold-gutter .cm-gutterElement {
@@ -444,35 +455,36 @@
 	transform: rotate(0deg);
 }
 
-/* Markdown Live Preview Typography inside CM6 */
-.magpie-cm-host .cm-md-heading {
-	letter-spacing: -0.02em;
-	padding-top: 0.35rem;
-	padding-bottom: 0.1rem;
+/* Markdown Live Preview Typography inside CM6 (matched to View mode) */
+.magpie-cm-host .cm-editor .cm-md-heading {
+	padding: 0;
 }
 
-.magpie-cm-host .cm-md-h1 {
+.magpie-cm-host .cm-editor .cm-md-h1 {
 	font-size: 1.65rem;
 	font-weight: 700;
+	letter-spacing: -0.025em;
+	line-height: 1.25;
+}
+
+.magpie-cm-host .cm-editor .cm-md-h2 {
+	font-size: 1.32rem;
+	font-weight: 700;
+	letter-spacing: -0.02em;
 	line-height: 1.3;
 }
 
-.magpie-cm-host .cm-md-h2 {
-	font-size: 1.32rem;
-	font-weight: 700;
+.magpie-cm-host .cm-editor .cm-md-h3 {
+	font-size: 1.1rem;
+	font-weight: 650;
+	letter-spacing: -0.015em;
 	line-height: 1.35;
 }
 
-.magpie-cm-host .cm-md-h3 {
-	font-size: 1.12rem;
-	font-weight: 650;
-	line-height: 1.4;
-}
-
-.magpie-cm-host .cm-md-h4,
-.magpie-cm-host .cm-md-h5,
-.magpie-cm-host .cm-md-h6 {
-	font-size: 1rem;
+.magpie-cm-host .cm-editor .cm-md-h4,
+.magpie-cm-host .cm-editor .cm-md-h5,
+.magpie-cm-host .cm-editor .cm-md-h6 {
+	font-size: 0.98rem;
 	font-weight: 600;
 	line-height: 1.45;
 }
@@ -501,7 +513,7 @@
 	background: var(--notes-surface);
 	border: 1px solid var(--notes-border-subtle);
 	border-radius: 5px;
-	padding: 0.08rem 0.34rem;
+	padding: 0.1rem 0.35rem;
 }
 
 .magpie-cm-host .cm-md-link {
@@ -511,40 +523,40 @@
 	cursor: pointer;
 }
 
-.magpie-cm-host .cm-md-quote {
+.magpie-cm-host .cm-editor .cm-md-quote {
 	border-left: 3px solid var(--notes-accent);
-	padding-left: 0.9rem !important;
+	padding: 0.15rem 0 0.15rem 1rem !important;
 	color: var(--notes-text-secondary);
 	font-style: italic;
 }
 
-.magpie-cm-host .cm-md-codeblock {
+.magpie-cm-host .cm-editor .cm-md-codeblock {
 	font-family: 'SF Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
 	font-size: 0.84rem;
 	line-height: 1.55;
 	background: rgba(128, 128, 134, 0.085);
-	padding-left: 0.9rem !important;
-	padding-right: 0.9rem !important;
+	padding-left: 1rem !important;
+	padding-right: 1rem !important;
 	border-left: 1px solid var(--notes-border);
 	border-right: 1px solid var(--notes-border);
 }
 
-.dark .magpie-cm-host .cm-md-codeblock {
+.dark .magpie-cm-host .cm-editor .cm-md-codeblock {
 	background: rgba(255, 255, 255, 0.055);
 }
 
-.magpie-cm-host .cm-md-codeblock-start {
+.magpie-cm-host .cm-editor .cm-md-codeblock-start {
 	border-top: 1px solid var(--notes-border);
 	border-top-left-radius: 10px;
 	border-top-right-radius: 10px;
-	padding-top: 0.45rem !important;
+	padding-top: 0.2rem !important;
 }
 
-.magpie-cm-host .cm-md-codeblock-end {
+.magpie-cm-host .cm-editor .cm-md-codeblock-end {
 	border-bottom: 1px solid var(--notes-border);
 	border-bottom-left-radius: 10px;
 	border-bottom-right-radius: 10px;
-	padding-bottom: 0.45rem !important;
+	padding-bottom: 0.2rem !important;
 }
 
 .magpie-cm-host .cm-md-fence-dim {
@@ -576,7 +588,7 @@
 .magpie-cm-host .cm-md-hr {
 	height: 1px;
 	background: var(--notes-border);
-	margin: 0.75rem 0;
+	margin: 0.5rem 0;
 }
 
 .magpie-cm-host .cm-md-checkbox-wrap {
@@ -629,27 +641,53 @@
 	text-decoration: line-through;
 }
 
-/* Vim :ex / /search command panel styling */
-.magpie-cm-host .cm-panels {
-	background: var(--notes-surface);
+/* Vim :ex / /search floating command bar (mounted above the floating edit dock) */
+.magpie-vim-panel-host .cm-panels,
+.magpie-vim-panel-host .cm-panels.cm-panels-bottom {
+	pointer-events: auto;
+	position: static;
+	width: auto;
+	min-width: 14rem;
+	max-width: min(90vw, 32rem);
+	background: var(--notes-toolbar);
 	color: var(--notes-text);
-	border-top: 1px solid var(--notes-border);
-	border-radius: 10px;
-	margin-top: 0.75rem;
-	margin-left: 1.75rem;
+	border: 1px solid var(--notes-border);
+	border-radius: 0.75rem;
+	box-shadow: 0 8px 24px rgba(0, 0, 0, 0.12);
+	backdrop-filter: blur(16px);
+	-webkit-backdrop-filter: blur(16px);
 	font-family: 'SF Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
-	font-size: 0.82rem;
+	font-size: 0.78rem;
 }
 
-.magpie-cm-host .cm-vim-panel {
-	padding: 0.35rem 0.65rem;
+.dark .magpie-vim-panel-host .cm-panels,
+.dark .magpie-vim-panel-host .cm-panels.cm-panels-bottom {
+	box-shadow: 0 10px 28px rgba(0, 0, 0, 0.5);
 }
 
-.magpie-cm-host .cm-vim-panel input {
+.magpie-vim-panel-host .cm-vim-panel {
+	padding: 0.4rem 0.75rem;
+	min-height: 0;
+	align-items: center;
+	gap: 0.25rem;
+}
+
+.magpie-vim-panel-host .cm-vim-panel input {
 	background: transparent;
 	color: var(--notes-text);
 	outline: none;
 	font-family: inherit;
+	font-size: inherit;
+	min-width: 10rem;
+	flex: 1;
+}
+
+.magpie-vim-panel-host .cm-vim-message {
+	color: var(--notes-text-secondary) !important;
+	white-space: pre-wrap !important;
+	font-family: inherit;
+	font-size: 0.76rem;
+	line-height: 1.45;
 }
 
 @media (prefers-reduced-motion: reduce) {
