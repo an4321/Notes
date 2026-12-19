@@ -60,7 +60,7 @@
 						}
 					}}
 					class="rounded-lg px-4 py-2 text-sm font-semibold text-white transition disabled:opacity-50 {modal.destructive
-						? 'bg-red-600 hover:bg-red-700'
+						? 'bg-[var(--notes-danger-solid)] hover:bg-[var(--notes-danger-solid-hover)]'
 						: 'bg-[var(--notes-accent)] hover:bg-[var(--notes-accent-hover)] dark:text-[#1c1c1e]'}"
 				>
 					{busy ? 'Working…' : modal.confirmLabel}

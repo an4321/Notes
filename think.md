@@ -3,6 +3,8 @@ I think this might be good enough to be a real app i can even charge for it.
 And I'll still make it open-source.
 Before doing that make auto-focus an option in settings.
 
+Change the new note icon to box with pen inside icon.
+
 Next:
 - Does the app load all notes at once?
 - how do i enable pasting images?

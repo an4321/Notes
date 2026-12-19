@@ -154,7 +154,7 @@
 						onActionsOpenChange(false);
 						onDelete();
 					}}
-					class="flex w-full items-center gap-3 rounded-xl px-3.5 py-3 text-left text-[15px] font-medium text-[var(--notes-danger)] transition active:bg-red-500/10"
+					class="flex w-full items-center gap-3 rounded-xl px-3.5 py-3 text-left text-[15px] font-medium text-[var(--notes-danger)] transition active:bg-[var(--notes-danger-soft)]"
 				>
 					<TrashIcon class="h-5 w-5" strokeWidth={1.9} />
 					<span>Delete Note</span>
@@ -188,7 +188,7 @@
 					<button
 						type="button"
 						onclick={onPermanentDelete}
-						class="flex items-center gap-1.5 rounded-full px-3 py-1.5 text-sm font-semibold text-[var(--notes-danger)] active:bg-red-500/10"
+						class="flex items-center gap-1.5 rounded-full px-3 py-1.5 text-sm font-semibold text-[var(--notes-danger)] active:bg-[var(--notes-danger-soft)]"
 					>
 						<TrashIcon class="h-4.5 w-4.5" strokeWidth={2} />
 						<span>Delete</span>

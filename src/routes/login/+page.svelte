@@ -121,7 +121,7 @@
 			{#if form?.error}
 				<div
 					role="alert"
-					class="mb-4 rounded-lg border border-red-500/25 bg-red-500/10 px-3.5 py-2.5 text-sm text-red-600 dark:text-red-400"
+					class="mb-4 rounded-lg border border-[var(--notes-danger)]/25 bg-[var(--notes-danger-soft)] px-3.5 py-2.5 text-sm text-[var(--notes-danger)]"
 				>
 					{form.error}
 				</div>

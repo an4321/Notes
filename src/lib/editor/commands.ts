@@ -83,7 +83,7 @@ export function applyEditorFormat(view: EditorView, action: FormatAction) {
 	const to = sel.to;
 	const selected = doc.sliceString(from, to);
 
-	const wrapInline = (prefix: string, suffix: string, placeholder: string) => {
+	const wrapInline = (prefix: string, suffix: string) => {
 		if (
 			selected.startsWith(prefix) &&
 			selected.endsWith(suffix) &&
@@ -92,17 +92,17 @@ export function applyEditorFormat(view: EditorView, action: FormatAction) {
 			const inner = selected.slice(prefix.length, selected.length - suffix.length);
 			view.dispatch({
 				changes: { from, to, insert: inner },
-				selection: EditorSelection.range(from, from + inner.length)
+				selection: EditorSelection.cursor(from + inner.length)
 			});
 			view.focus();
 			return;
 		}
 
-		const inner = selected || placeholder;
-		const insert = `${prefix}${inner}${suffix}`;
+		const insert = `${prefix}${selected}${suffix}`;
+		const cursorPos = selected ? from + insert.length : from + prefix.length;
 		view.dispatch({
 			changes: { from, to, insert },
-			selection: EditorSelection.range(from + prefix.length, from + prefix.length + inner.length)
+			selection: EditorSelection.cursor(cursorPos)
 		});
 		view.focus();
 	};
@@ -121,25 +121,28 @@ export function applyEditorFormat(view: EditorView, action: FormatAction) {
 		const blockFrom = doc.line(startLine).from;
 		const blockTo = doc.line(endLine).to;
 		const insert = nextLines.join('\n');
+		const cursorPos = sel.empty
+			? Math.max(blockFrom, sel.head + (allHavePrefix ? -prefix.length : prefix.length))
+			: blockFrom + insert.length;
 		view.dispatch({
 			changes: { from: blockFrom, to: blockTo, insert },
-			selection: EditorSelection.range(blockFrom, blockFrom + insert.length)
+			selection: EditorSelection.cursor(cursorPos)
 		});
 		view.focus();
 	};
 
 	switch (action) {
 		case 'bold':
-			wrapInline('**', '**', 'bold text');
+			wrapInline('**', '**');
 			return;
 		case 'italic':
-			wrapInline('*', '*', 'italic text');
+			wrapInline('*', '*');
 			return;
 		case 'strike':
-			wrapInline('~~', '~~', 'strikethrough');
+			wrapInline('~~', '~~');
 			return;
 		case 'code':
-			wrapInline('`', '`', 'code');
+			wrapInline('`', '`');
 			return;
 		case 'heading':
 			prefixSelectedLines('## ');
@@ -167,34 +170,35 @@ export function applyEditorFormat(view: EditorView, action: FormatAction) {
 			const blockFrom = doc.line(startLine).from;
 			const blockTo = doc.line(endLine).to;
 			const insert = nextLines.join('\n');
+			const cursorPos = sel.empty
+				? Math.max(blockFrom, sel.head + (nextLines[0].length - lines[0].length))
+				: blockFrom + insert.length;
 			view.dispatch({
 				changes: { from: blockFrom, to: blockTo, insert },
-				selection: EditorSelection.range(blockFrom, blockFrom + insert.length)
+				selection: EditorSelection.cursor(cursorPos)
 			});
 			view.focus();
 			return;
 		}
 		case 'codeblock': {
-			const inner = selected || '// code here';
 			const line = doc.lineAt(from);
 			const needsLeadingNewline = from > line.from;
 			const prefix = needsLeadingNewline ? '\n```\n' : '```\n';
 			const suffix = '\n```\n';
-			const insert = `${prefix}${inner}${suffix}`;
+			const insert = `${prefix}${selected}${suffix}`;
 			view.dispatch({
 				changes: { from, to, insert },
-				selection: EditorSelection.range(from + prefix.length, from + prefix.length + inner.length)
+				selection: EditorSelection.cursor(from + prefix.length + selected.length)
 			});
 			view.focus();
 			return;
 		}
 		case 'link': {
-			const label = selected || 'link text';
-			const insert = `[${label}](https://)`;
-			const urlStart = from + label.length + 3;
+			const insert = `[${selected}]()`;
+			const cursorPos = selected ? from + selected.length + 3 : from + 1;
 			view.dispatch({
 				changes: { from, to, insert },
-				selection: EditorSelection.range(urlStart, urlStart + 'https://'.length)
+				selection: EditorSelection.cursor(cursorPos)
 			});
 			view.focus();
 			return;
@@ -206,7 +210,7 @@ export function applyEditorFormat(view: EditorView, action: FormatAction) {
 			const insert = `${prefix}${snippet}`;
 			view.dispatch({
 				changes: { from, to, insert },
-				selection: EditorSelection.range(from + prefix.length + 2, from + prefix.length + 10)
+				selection: EditorSelection.cursor(from + prefix.length + 2)
 			});
 			view.focus();
 			return;

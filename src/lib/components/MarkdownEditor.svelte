@@ -3,9 +3,8 @@
 	import type { EditorMode, FolderDTO, NoteDTO } from '#lib/types.ts';
 	import { daysRemainingInTrash, formatFullDate } from '#lib/dates.ts';
 	import { countWords, renderMarkdown, type FormatAction } from '#lib/markdown.ts';
-	import { FileTextIcon } from '#lib/icons/index.ts';
+	import { FileTextIcon, SidebarToggleIcon } from '#lib/icons/index.ts';
 	import CodeMirrorEditor from './CodeMirrorEditor.svelte';
-	import EditorToolbar from './editor/EditorToolbar.svelte';
 	import FormatDock from './editor/FormatDock.svelte';
 	import MobileBottomBar from './editor/MobileBottomBar.svelte';
 	import MoveNoteModal from './editor/MoveNoteModal.svelte';
@@ -248,27 +247,24 @@
 />
 
 <main class="relative flex h-full min-w-0 flex-1 flex-col bg-[var(--notes-editor)]" aria-label="Note editor">
-	<!-- Mobile Top Safe-Area Cap (prevents scrolled content from sitting behind iOS status bar / top blur) -->
+	<!-- Top Safe-Area Cap (prevents scrolled content from sitting behind iOS/iPadOS PWA status bar / top blur) -->
 	<div
-		class="h-[env(safe-area-inset-top)] shrink-0 md:hidden {isTrashed
+		class="h-[env(safe-area-inset-top)] shrink-0 {isTrashed
 			? 'bg-[var(--notes-accent-soft)]'
 			: 'bg-[var(--notes-editor)]'}"
 		aria-hidden="true"
 	></div>
 
-	<EditorToolbar
-		{note}
-		{isTrashed}
-		{isViewMode}
-		{sidebarOpen}
-		{currentFolderName}
-		{onToggleSidebar}
-		onOpenMoveModal={() => (moveModalOpen = true)}
-		{onTogglePin}
-		onShare={() => void shareOrExportNote()}
-		{onDelete}
-		{onModeChange}
-	/>
+	<!-- Subtle Desktop Floating Sidebar Toggle (top-left, no top bar) -->
+	<button
+		type="button"
+		onclick={onToggleSidebar}
+		title={sidebarOpen ? 'Hide sidebar (⌘\\)' : 'Show sidebar (⌘\\)'}
+		aria-label={sidebarOpen ? 'Hide sidebar' : 'Show sidebar'}
+		class="absolute top-[calc(0.875rem+env(safe-area-inset-top))] left-3.5 z-20 hidden h-8 w-8 items-center justify-center rounded-lg text-[var(--notes-text-muted)] transition hover:bg-[var(--notes-hover)] hover:text-[var(--notes-text)] md:inline-flex"
+	>
+		<SidebarToggleIcon class="h-4.5 w-4.5" />
+	</button>
 
 	{#if !note}
 		<!-- Empty Editor State -->
@@ -312,14 +308,14 @@
 				<button
 					type="button"
 					onclick={onPermanentDelete}
-					class="rounded-lg border border-red-500/30 bg-red-500/10 px-3 py-1.5 text-xs font-semibold text-[var(--notes-danger)] transition hover:bg-red-500/20"
+					class="rounded-lg border border-[var(--notes-danger)]/30 bg-[var(--notes-danger-soft)] px-3 py-1.5 text-xs font-semibold text-[var(--notes-danger)] transition hover:bg-[var(--notes-danger)]/20"
 				>
 					Delete Permanently
 				</button>
 			</div>
 		</div>
 
-		<div class="flex-1 overflow-y-auto py-6 pr-[calc(2rem+env(safe-area-inset-right))] pl-[calc(2rem+env(safe-area-inset-left))] md:py-7 md:pr-[calc(3.5rem+env(safe-area-inset-right))] md:pl-[calc(3.5rem+env(safe-area-inset-left))]">
+		<div class="flex-1 overflow-y-auto pt-9 pr-[calc(2rem+env(safe-area-inset-right))] pb-6 pl-[calc(2rem+env(safe-area-inset-left))] md:pt-10 md:pr-[calc(3.5rem+env(safe-area-inset-right))] md:pb-7 md:pl-[calc(3.5rem+env(safe-area-inset-left))]">
 			<div class="mx-auto max-w-3xl">
 				<p class="mb-4 text-center text-xs text-[var(--notes-text-muted)]">
 					Deleted {note.deletedAt ? formatFullDate(note.deletedAt) : ''}
@@ -334,7 +330,7 @@
 		</div>
 	{:else}
 		<!-- Unified Single-Pane Canvas (CodeMirror 6 Live Preview OR Clean View Mode) -->
-		<div class="flex-1 overflow-y-auto py-5 pr-[calc(2rem+env(safe-area-inset-right))] pl-[calc(2rem+env(safe-area-inset-left))] md:py-6 md:pr-[calc(3.5rem+env(safe-area-inset-right))] md:pl-[calc(3.5rem+env(safe-area-inset-left))]">
+		<div class="flex-1 overflow-y-auto pt-9 pr-[calc(2rem+env(safe-area-inset-right))] pb-5 pl-[calc(2rem+env(safe-area-inset-left))] md:pt-10 md:pr-[calc(3.5rem+env(safe-area-inset-right))] md:pb-6 md:pl-[calc(3.5rem+env(safe-area-inset-left))]">
 			<div class="mx-auto flex min-h-full max-w-3xl flex-col">
 				<!-- Centered Apple Notes Metadata -->
 				<div
@@ -427,10 +423,16 @@
 
 		{#if !isViewMode}
 			<FormatDock
+				{note}
 				{vimEnabled}
 				{vimStatus}
 				{vimBadge}
+				{onModeChange}
 				onFormat={(action) => void runFormat(action)}
+				onOpenMoveModal={() => (moveModalOpen = true)}
+				{onTogglePin}
+				onShare={() => void shareOrExportNote()}
+				{onDelete}
 			/>
 		{/if}
 	{/if}

@@ -28,16 +28,18 @@ test('full Apple Notes workflow: auth, nested folders, markdown preview, trash r
 	await page.getByRole('button', { name: 'Add', exact: true }).click();
 	await expect(page.getByRole('tree', { name: 'Folders' }).getByText('Work')).toBeVisible();
 
-	// Hover Work folder to create a nested subfolder
+	// Hover Work folder to open options menu and create a nested subfolder
 	const workRow = page.getByRole('tree', { name: 'Folders' }).getByText('Work');
 	await workRow.hover();
-	await page.getByRole('button', { name: 'New subfolder in Work' }).click();
+	await page.getByRole('button', { name: 'Options for Work' }).click();
+	await page.getByRole('menuitem', { name: 'New Subfolder' }).click();
 	await page.getByPlaceholder('Folder name').fill('Projects');
 	await page.getByRole('button', { name: 'Add', exact: true }).click();
 	await expect(page.getByRole('tree', { name: 'Folders' }).getByText('Projects')).toBeVisible();
 
 	// 4. Create a note in Projects, write Markdown in CodeMirror 6 live preview, and switch to View Mode via Checkmark icon
 	await page.getByRole('button', { name: 'Create new note' }).click();
+	await expect(page.getByLabel('Note title')).toHaveValue('');
 	await page.getByLabel('Note title').fill('Sprint Plan');
 	const cmContent = page.locator('.cm-content');
 	await cmContent.click();
@@ -56,8 +58,8 @@ test('full Apple Notes workflow: auth, nested folders, markdown preview, trash r
 	// Wait for auto-save to finish
 	await expect(page.getByText('Saved', { exact: true })).toBeVisible({ timeout: 5000 });
 
-	// 5. Open user menu in sidebar, toggle Dark mode, and verify persistence across reload
-	await page.getByRole('button', { name: /Test Writer/ }).click();
+	// 5. Open settings menu in sidebar, toggle Dark mode, and verify persistence across reload
+	await page.getByRole('button', { name: 'Settings' }).click();
 	await page.getByRole('group', { name: 'Color theme' }).getByRole('button', { name: 'Dark' }).click();
 	await expect(page.locator('html')).toHaveClass(/dark/);
 
@@ -65,9 +67,11 @@ test('full Apple Notes workflow: auth, nested folders, markdown preview, trash r
 	await expect(page.locator('html')).toHaveClass(/dark/);
 	await expect(page.getByText('Sprint Plan').first()).toBeVisible();
 
-	// 6. Soft-delete note -> expand Recently Deleted -> Recover
-	await page.getByText('Sprint Plan').first().click();
-	await page.getByRole('button', { name: 'Delete note' }).click();
+	// 6. Soft-delete note via sidebar options menu -> expand Recently Deleted -> Recover
+	const sprintNoteRow = page.getByRole('tree', { name: 'Folders' }).getByText('Sprint Plan');
+	await sprintNoteRow.hover();
+	await page.getByRole('button', { name: 'Options for Sprint Plan' }).click();
+	await page.getByRole('menuitem', { name: 'Delete Note' }).click();
 	await expect(page.getByText('Moved to Recently Deleted')).toBeVisible();
 
 	await page.getByRole('button', { name: /Recently Deleted/ }).click();

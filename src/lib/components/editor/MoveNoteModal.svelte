@@ -41,6 +41,14 @@
 	});
 </script>
 
+<svelte:window
+	onkeydown={(e) => {
+		if (open && e.key === 'Escape') {
+			onClose();
+		}
+	}}
+/>
+
 {#if open && note}
 	<div
 		transition:fade={{ duration: 150 }}

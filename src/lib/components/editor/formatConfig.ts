@@ -51,7 +51,7 @@ export function getVimBadge(vimStatus: string): VimBadgeStyle {
 	if (vimStatus === 'REPLACE') {
 		return {
 			label: 'Replace',
-			pillClass: 'border-red-500/25 bg-red-500/12 text-red-700 dark:text-red-300'
+			pillClass: 'border-[var(--notes-danger)]/25 bg-[var(--notes-danger-soft)] text-[var(--notes-danger)]'
 		};
 	}
 	return {

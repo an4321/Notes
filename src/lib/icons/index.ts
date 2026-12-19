@@ -28,6 +28,7 @@ export { default as PlusIcon } from './PlusIcon.svelte';
 export { default as QuoteIcon } from './QuoteIcon.svelte';
 export { default as RestoreIcon } from './RestoreIcon.svelte';
 export { default as SearchIcon } from './SearchIcon.svelte';
+export { default as SettingsIcon } from './SettingsIcon.svelte';
 export { default as ShareIcon } from './ShareIcon.svelte';
 export { default as SidebarToggleIcon } from './SidebarToggleIcon.svelte';
 export { default as SignOutIcon } from './SignOutIcon.svelte';

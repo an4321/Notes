@@ -86,6 +86,20 @@ export async function renameFolderApi(folderId: string, name: string): Promise<b
 	return res.ok;
 }
 
+export async function moveFolderApi(
+	folderId: string,
+	parentId: string | null
+): Promise<FolderDTO | null> {
+	const res = await fetch(`/api/folders/${folderId}`, {
+		method: 'PATCH',
+		headers: { 'Content-Type': 'application/json' },
+		body: JSON.stringify({ parentId })
+	});
+	if (!res.ok) return null;
+	const payload = (await res.json()) as { folder: FolderDTO };
+	return payload.folder;
+}
+
 export async function deleteFolderApi(
 	folderId: string
 ): Promise<{ deletedFolderIds: string[]; trashedNoteIds: string[] } | null> {

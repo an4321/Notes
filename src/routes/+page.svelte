@@ -1,6 +1,6 @@
 <script lang="ts">
 	import { onMount, tick, untrack } from 'svelte';
-	import { fly } from 'svelte/transition';
+	import { fade, fly } from 'svelte/transition';
 	import { cubicOut } from 'svelte/easing';
 	import type { PageData } from './$types';
 	import type { EditorMode, FolderDTO, NoteDTO, ThemePreference } from '#lib/types.ts';
@@ -13,6 +13,7 @@
 		deleteFolderApi,
 		deleteNoteApi,
 		emptyTrashApi,
+		moveFolderApi,
 		patchNoteApi,
 		renameFolderApi,
 		restoreNoteApi
@@ -21,6 +22,8 @@
 	import MarkdownEditor from '#lib/components/MarkdownEditor.svelte';
 	import SearchModal from '#lib/components/SearchModal.svelte';
 	import ConfirmDialog, { type ConfirmModalConfig } from '#lib/components/ConfirmDialog.svelte';
+	import MoveFolderModal from '#lib/components/MoveFolderModal.svelte';
+	import MoveNoteModal from '#lib/components/editor/MoveNoteModal.svelte';
 	import WorkspaceLoading from '#lib/components/WorkspaceLoading.svelte';
 
 	let { data }: { data: PageData } = $props();
@@ -52,6 +55,10 @@
 	let toastTimer: ReturnType<typeof setTimeout> | null = null;
 
 	let confirmModal = $state<ConfirmModalConfig | null>(null);
+	let moveFolderOpen = $state(false);
+	let moveFolderTarget = $state<FolderDTO | null>(null);
+	let moveNoteOpen = $state(false);
+	let moveNoteTarget = $state<NoteDTO | null>(null);
 	let markdownEditorRef: MarkdownEditor | undefined = $state();
 	let searchReturnEl: HTMLElement | null = null;
 
@@ -380,12 +387,14 @@
 		}
 	}
 
-	async function handleMoveFolder(folderId: string) {
-		if (!selectedNote) return;
-		const noteId = selectedNote.id;
-		const prevFolderId = selectedNote.folderId;
+	async function handleMoveNoteToFolder(target: NoteDTO, folderId: string) {
+		if (target.folderId === folderId) return;
+		const noteId = target.id;
+		const prevFolderId = target.folderId;
 		notes = notes.map((n) => (n.id === noteId ? { ...n, folderId } : n));
-		activeFolderId = folderId;
+		if (selectedNoteId === noteId) {
+			activeFolderId = folderId;
+		}
 		expandedIds = addFolderAncestors(expandedIds, folders, folderId);
 		const updated = await patchNoteApi(noteId, { folderId });
 		if (!updated) {
@@ -395,6 +404,28 @@
 		}
 		const folderName = folders.find((f) => f.id === folderId)?.name;
 		if (folderName) showToast(`Moved to "${folderName}"`);
+	}
+
+	async function handleMoveFolderToParent(target: FolderDTO, parentId: string | null) {
+		if (target.parentId === parentId) return;
+		const prevFolders = folders;
+		folders = folders.map((f) => (f.id === target.id ? { ...f, parentId } : f));
+		if (parentId) {
+			expandedIds = addFolderAncestors(expandedIds, folders, parentId);
+		}
+		const updated = await moveFolderApi(target.id, parentId);
+		if (!updated) {
+			folders = prevFolders;
+			showToast('Could not move folder');
+			return;
+		}
+		folders = folders.map((f) => (f.id === updated.id ? updated : f));
+		if (parentId) {
+			const parentName = folders.find((f) => f.id === parentId)?.name;
+			showToast(parentName ? `Moved to "${parentName}"` : 'Folder moved');
+		} else {
+			showToast(`Moved "${target.name}" to Top Level`);
+		}
 	}
 
 	async function handleSoftDeleteNote(target: NoteDTO) {
@@ -515,8 +546,16 @@
 		onCreateNote={handleCreateNote}
 		onCreateFolder={handleCreateFolder}
 		onRenameFolder={handleRenameFolder}
+		onMoveFolder={(folder) => {
+			moveFolderTarget = folder;
+			moveFolderOpen = true;
+		}}
 		onDeleteFolder={handleRequestDeleteFolder}
 		onTogglePinNote={handleTogglePin}
+		onMoveNote={(note) => {
+			moveNoteTarget = note;
+			moveNoteOpen = true;
+		}}
 		onDeleteNote={handleSoftDeleteNote}
 		onRestoreNote={handleRestoreNote}
 		onPermanentDeleteNote={handleRequestPermanentDelete}
@@ -579,11 +618,17 @@
 			</div>
 		{/if}
 
-		<!-- Mobile Full-Screen Sidebar View -->
+		<!-- Mobile Full-Screen Sidebar View (slides in from left and glides back left on close) -->
 		{#if mobileSidebarOpen}
 			<div
-				transition:fly={{ y: 18, duration: 220, easing: cubicOut }}
-				class="fixed inset-0 z-40 flex h-dvh w-screen flex-col bg-[var(--notes-sidebar)] md:hidden"
+				transition:fade={{ duration: 220, easing: cubicOut }}
+				class="fixed inset-0 z-40 bg-black/30 md:hidden dark:bg-black/50"
+				aria-hidden="true"
+			></div>
+			<div
+				in:fly={{ x: '-100%', opacity: 1, duration: 280, easing: cubicOut }}
+				out:fly={{ x: '-100%', opacity: 1, duration: 240, easing: cubicOut }}
+				class="fixed inset-0 z-40 flex h-dvh w-screen flex-col bg-[var(--notes-sidebar)] shadow-2xl shadow-black/25 will-change-transform md:hidden dark:shadow-black/60"
 				role="dialog"
 				aria-modal="true"
 				aria-label="Folders and notes"
@@ -612,7 +657,7 @@
 					void flushPendingSave();
 					showToast('Saved');
 				}}
-				onMoveFolder={handleMoveFolder}
+				onMoveFolder={(folderId) => selectedNote && void handleMoveNoteToFolder(selectedNote, folderId)}
 				onTogglePin={() => selectedNote && handleTogglePin(selectedNote)}
 				onDelete={() => selectedNote && handleSoftDeleteNote(selectedNote)}
 				onRestore={() => selectedNote && handleRestoreNote(selectedNote)}
@@ -642,6 +687,31 @@
 />
 
 <ConfirmDialog modal={confirmModal} onClose={() => (confirmModal = null)} />
+
+<MoveFolderModal
+	open={moveFolderOpen}
+	folder={moveFolderTarget}
+	{folders}
+	{descendantsByFolder}
+	onClose={() => (moveFolderOpen = false)}
+	onSelectParent={(parentId) => {
+		const target = moveFolderTarget;
+		moveFolderOpen = false;
+		if (target) void handleMoveFolderToParent(target, parentId);
+	}}
+/>
+
+<MoveNoteModal
+	open={moveNoteOpen}
+	note={moveNoteTarget}
+	{folders}
+	onClose={() => (moveNoteOpen = false)}
+	onSelectFolder={(folderId) => {
+		const target = moveNoteTarget;
+		moveNoteOpen = false;
+		if (target) void handleMoveNoteToFolder(target, folderId);
+	}}
+/>
 
 <!-- Minimal Floating Toast (always above the floating edit dock) -->
 {#if toast}

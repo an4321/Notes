@@ -255,20 +255,18 @@
 		return true;
 	}
 
-	function buildContentAttrs(isVim: boolean) {
-		return EditorView.contentAttributes.of({
-			spellcheck: 'true',
-			autocorrect: isVim ? 'off' : 'on',
-			autocapitalize: isVim ? 'off' : 'sentences'
-		});
-	}
-
 	function createEditorState(docText: string, initialVim: boolean): EditorState {
 		return EditorState.create({
 			doc: docText,
 			extensions: [
 				panelCompartment.of(panelContainerEl ? panels({ bottomContainer: panelContainerEl }) : []),
-				vimCompartment.of([initialVim ? vim() : [], buildContentAttrs(initialVim)]),
+				vimCompartment.of(initialVim ? vim() : []),
+				EditorView.contentAttributes.of({
+					spellcheck: 'true',
+					autocorrect: 'on',
+					autocapitalize: 'sentences',
+					writingsuggestions: 'true'
+				}),
 				drawSelection(),
 				markdown({ base: markdownLanguage, extensions: GFM }),
 				history(),
@@ -478,7 +476,7 @@
 		untrack(() => {
 			if (!view) return;
 			view.dispatch({
-				effects: vimCompartment.reconfigure([enabled ? vim() : [], buildContentAttrs(enabled)])
+				effects: vimCompartment.reconfigure(enabled ? vim() : [])
 			});
 			if (enabled) {
 				attachVimModeListener(view);

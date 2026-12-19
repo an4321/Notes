@@ -17,25 +17,20 @@
 	}: Props = $props();
 </script>
 
-{#if solid}
-	<svg class={className} viewBox="0 0 24 24" fill="currentColor" {...rest}>
-		<path
-			d="M16 3a1 1 0 0 1 .894.553l1.447 2.894A2 2 0 0 1 18.5 7.34V10l2.293 2.293A1 1 0 0 1 20.086 14H13v6a1 1 0 1 1-2 0v-6H3.914a1 1 0 0 1-.707-1.707L5.5 10V7.34a2 2 0 0 1 .159-.893l1.447-2.894A1 1 0 0 1 8 3h8Z"
-		/>
-	</svg>
-{:else}
-	<svg
-		class={className}
-		viewBox="0 0 24 24"
-		fill={filled ? 'currentColor' : 'none'}
-		stroke="currentColor"
-		stroke-width={strokeWidth}
-		stroke-linecap="round"
-		stroke-linejoin="round"
-		{...rest}
-	>
-		<path
-			d="M12 17v5M9 10.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H8a2 2 0 0 0 0 4 1 1 0 0 1 1 1z"
-		/>
-	</svg>
-{/if}
+<svg
+	class={className}
+	viewBox="0 0 24 24"
+	fill="none"
+	stroke="currentColor"
+	stroke-width={solid ? 1.9 : strokeWidth}
+	stroke-linecap="round"
+	stroke-linejoin="round"
+	{...rest}
+>
+	<path d="M14.2 3.7 20.3 9.8" />
+	<path
+		d="M15 4.5 11 8.5 7.2 9.8 5.5 11.5 12.5 18.5 14.2 16.8 15.5 13 19.5 9Z"
+		fill={solid || filled ? 'currentColor' : 'none'}
+	/>
+	<path d="M9 15 4 20" />
+</svg>
