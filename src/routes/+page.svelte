@@ -1,12 +1,27 @@
 <script lang="ts">
 	import { onMount, tick, untrack } from 'svelte';
-	import { fade, fly, scale } from 'svelte/transition';
+	import { fly } from 'svelte/transition';
 	import { cubicOut } from 'svelte/easing';
 	import type { PageData } from './$types';
 	import type { EditorMode, FolderDTO, NoteDTO, ThemePreference } from '#lib/types.ts';
+	import {
+		addFolderAncestors,
+		buildDescendantsByFolder,
+		computeFolderNoteCounts,
+		createFolderApi,
+		createNoteApi,
+		deleteFolderApi,
+		deleteNoteApi,
+		emptyTrashApi,
+		patchNoteApi,
+		renameFolderApi,
+		restoreNoteApi
+	} from '#lib/workspaceApi.ts';
 	import Sidebar from '#lib/components/Sidebar.svelte';
 	import MarkdownEditor from '#lib/components/MarkdownEditor.svelte';
 	import SearchModal from '#lib/components/SearchModal.svelte';
+	import ConfirmDialog, { type ConfirmModalConfig } from '#lib/components/ConfirmDialog.svelte';
+	import WorkspaceLoading from '#lib/components/WorkspaceLoading.svelte';
 
 	let { data }: { data: PageData } = $props();
 
@@ -18,39 +33,28 @@
 		initialFirstActive?.folderId ?? untrack(() => data.folders[0]?.id ?? null)
 	);
 	let selectedNoteId = $state<string | null>(initialFirstActive?.id ?? null);
+	let expandedIds = $state<Set<string>>(new Set(untrack(() => data.folders.map((f) => f.id))));
+
+	let workspaceReady = $state(false);
 	let searchOpen = $state(false);
 	let editorMode = $state<EditorMode>('edit');
-	let workspaceReady = $state(false);
 	let sidebarOpen = $state(true);
 	let sidebarPeek = $state(false);
 	let mobileSidebarOpen = $state(false);
 	let peekContainerEl: HTMLDivElement | undefined = $state();
 	let peekCloseTimer: ReturnType<typeof setTimeout> | null = null;
 
-	let expandedIds = $state<Set<string>>(new Set(untrack(() => data.folders.map((f) => f.id))));
 	let saveState = $state<'saved' | 'saving' | 'error'>('saved');
-
-	// Theme & editor preferences
 	let themePreference = $state<ThemePreference>('system');
 	let vimEnabled = $state(false);
 
-	// Toast notification (with optional undo)
 	let toast = $state<{ message: string; undo?: () => void } | null>(null);
 	let toastTimer: ReturnType<typeof setTimeout> | null = null;
 
-	// Confirmation dialog state
-	let confirmModal = $state<{
-		title: string;
-		description: string;
-		confirmLabel: string;
-		destructive?: boolean;
-		onConfirm: () => Promise<void>;
-	} | null>(null);
-	let confirmBusy = $state(false);
+	let confirmModal = $state<ConfirmModalConfig | null>(null);
 	let markdownEditorRef: MarkdownEditor | undefined = $state();
 	let searchReturnEl: HTMLElement | null = null;
 
-	// Auto-save debounce state
 	let pendingSaveNoteId: string | null = null;
 	let saveTimer: ReturnType<typeof setTimeout> | null = null;
 
@@ -64,8 +68,6 @@
 		untrack(() => {
 			folders = currentData.folders;
 			notes = currentData.notes;
-
-			// Expand folders by default so notes inside folders are immediately visible
 			expandedIds = new Set(currentData.folders.map((f) => f.id));
 
 			if (!selectedNoteId || !currentData.notes.some((n) => n.id === selectedNoteId)) {
@@ -104,7 +106,6 @@
 
 			const savedMode = localStorage.getItem('magpie-editor-mode') as EditorMode | null;
 			editorMode = savedMode === 'edit' || savedMode === 'view' ? savedMode : 'edit';
-
 			vimEnabled = localStorage.getItem('magpie-vim-mode') === 'true';
 		} catch {
 			// ignore storage errors
@@ -114,9 +115,7 @@
 
 		const mediaQuery = window.matchMedia('(prefers-color-scheme: dark)');
 		const handleMediaChange = () => {
-			if (themePreference === 'system') {
-				applyTheme('system');
-			}
+			if (themePreference === 'system') applyTheme('system');
 		};
 		mediaQuery.addEventListener('change', handleMediaChange);
 
@@ -124,11 +123,8 @@
 			const mod = e.metaKey || e.ctrlKey;
 			if (mod && e.key.toLowerCase() === 'k') {
 				e.preventDefault();
-				if (searchOpen) {
-					closeSearchModal();
-				} else {
-					openSearchModal();
-				}
+				if (searchOpen) closeSearchModal();
+				else openSearchModal();
 			} else if (mod && e.key.toLowerCase() === 's') {
 				e.preventDefault();
 				void flushPendingSave();
@@ -140,9 +136,7 @@
 		window.addEventListener('keydown', handleGlobalKeydown);
 
 		const handleBeforeUnload = () => {
-			if (pendingSaveNoteId) {
-				void flushPendingSave();
-			}
+			if (pendingSaveNoteId) void flushPendingSave();
 		};
 		window.addEventListener('beforeunload', handleBeforeUnload);
 
@@ -158,9 +152,7 @@
 			clearTimeout(peekCloseTimer);
 			peekCloseTimer = null;
 		}
-		if (!sidebarOpen) {
-			sidebarPeek = true;
-		}
+		if (!sidebarOpen) sidebarPeek = true;
 	}
 
 	function scheduleCloseSidebarPeek() {
@@ -222,68 +214,14 @@
 		});
 	}
 
-	function expandFolderAndAncestors(folderId: string | null) {
-		if (!folderId) return;
-		const folderById = new Map(folders.map((f) => [f.id, f]));
-		const next = new Set(expandedIds);
-		let curr: string | null = folderId;
-		while (curr) {
-			next.add(curr);
-			curr = folderById.get(curr)?.parentId ?? null;
-		}
-		expandedIds = next;
-	}
-
-	// Build folder descendant lookup for accurate recursive counts
-	let descendantsByFolder = $derived.by(() => {
-		const childrenMap = new Map<string, string[]>();
-		for (const f of folders) {
-			if (!f.parentId) continue;
-			const list = childrenMap.get(f.parentId) ?? [];
-			list.push(f.id);
-			childrenMap.set(f.parentId, list);
-		}
-
-		const result = new Map<string, Set<string>>();
-		for (const f of folders) {
-			const set = new Set<string>();
-			const stack = [f.id];
-			while (stack.length > 0) {
-				const id = stack.pop()!;
-				if (set.has(id)) continue;
-				set.add(id);
-				for (const childId of childrenMap.get(id) ?? []) {
-					stack.push(childId);
-				}
-			}
-			result.set(f.id, set);
-		}
-		return result;
-	});
-
+	let descendantsByFolder = $derived(buildDescendantsByFolder(folders));
 	let activeNotes = $derived(notes.filter((n) => !n.deletedAt));
 	let trashedNotes = $derived(
 		notes.filter((n) => Boolean(n.deletedAt)).sort((a, b) => (b.deletedAt ?? 0) - (a.deletedAt ?? 0))
 	);
-
-	let folderNoteCounts = $derived.by(() => {
-		const counts = new Map<string, number>();
-		const defaultId = folders.find((f) => f.isDefault)?.id ?? null;
-		const folderIdSet = new Set(folders.map((f) => f.id));
-
-		for (const f of folders) {
-			const subtree = descendantsByFolder.get(f.id) ?? new Set([f.id]);
-			let count = 0;
-			for (const n of activeNotes) {
-				const resolvedFolderId =
-					n.folderId && folderIdSet.has(n.folderId) ? n.folderId : defaultId;
-				if (resolvedFolderId && subtree.has(resolvedFolderId)) count++;
-			}
-			counts.set(f.id, count);
-		}
-		return counts;
-	});
-
+	let folderNoteCounts = $derived(
+		computeFolderNoteCounts(folders, activeNotes, descendantsByFolder)
+	);
 	let selectedNote = $derived(notes.find((n) => n.id === selectedNoteId) ?? null);
 
 	async function flushPendingSave() {
@@ -300,19 +238,14 @@
 
 		saveState = 'saving';
 		try {
-			const res = await fetch(`/api/notes/${noteId}`, {
-				method: 'PATCH',
-				headers: { 'Content-Type': 'application/json' },
-				body: JSON.stringify({
-					title: target.title,
-					content: target.content
-				})
+			const updated = await patchNoteApi(noteId, {
+				title: target.title,
+				content: target.content
 			});
-			if (!res.ok) throw new Error('Save failed');
-			const payload = (await res.json()) as { note: NoteDTO };
+			if (!updated) throw new Error('Save failed');
 			if (pendingSaveNoteId !== noteId) {
 				notes = notes.map((n) =>
-					n.id === noteId ? { ...n, updatedAt: payload.note.updatedAt } : n
+					n.id === noteId ? { ...n, updatedAt: updated.updatedAt } : n
 				);
 				saveState = 'saved';
 			}
@@ -325,9 +258,7 @@
 		pendingSaveNoteId = noteId;
 		saveState = 'saving';
 		if (saveTimer) clearTimeout(saveTimer);
-		saveTimer = setTimeout(() => {
-			void flushPendingSave();
-		}, 450);
+		saveTimer = setTimeout(() => void flushPendingSave(), 450);
 	}
 
 	async function handleSelectNote(noteId: string) {
@@ -338,7 +269,7 @@
 		const target = notes.find((n) => n.id === noteId);
 		if (target && !target.deletedAt && target.folderId) {
 			activeFolderId = target.folderId;
-			expandFolderAndAncestors(target.folderId);
+			expandedIds = addFolderAncestors(expandedIds, folders, target.folderId);
 		}
 		mobileSidebarOpen = false;
 	}
@@ -346,42 +277,30 @@
 	function handleToggleExpand(folderId: string) {
 		activeFolderId = folderId;
 		const next = new Set(expandedIds);
-		if (next.has(folderId)) {
-			next.delete(folderId);
-		} else {
-			next.add(folderId);
-		}
+		if (next.has(folderId)) next.delete(folderId);
+		else next.add(folderId);
 		expandedIds = next;
 	}
 
 	async function handleCreateFolder(name: string, parentId: string | null) {
-		const res = await fetch('/api/folders', {
-			method: 'POST',
-			headers: { 'Content-Type': 'application/json' },
-			body: JSON.stringify({ name, parentId })
-		});
-		if (!res.ok) {
+		const created = await createFolderApi(name, parentId);
+		if (!created) {
 			showToast('Could not create folder');
 			return;
 		}
-		const { folder: created } = (await res.json()) as { folder: FolderDTO };
 		folders = [...folders, created].sort((a, b) => {
 			if (a.isDefault !== b.isDefault) return a.isDefault ? -1 : 1;
 			return a.name.localeCompare(b.name);
 		});
 		activeFolderId = created.id;
-		expandFolderAndAncestors(created.id);
+		expandedIds = addFolderAncestors(expandedIds, folders, created.id);
 	}
 
 	async function handleRenameFolder(folderId: string, newName: string) {
 		const prev = folders;
 		folders = folders.map((f) => (f.id === folderId ? { ...f, name: newName } : f));
-		const res = await fetch(`/api/folders/${folderId}`, {
-			method: 'PATCH',
-			headers: { 'Content-Type': 'application/json' },
-			body: JSON.stringify({ name: newName })
-		});
-		if (!res.ok) {
+		const ok = await renameFolderApi(folderId, newName);
+		if (!ok) {
 			folders = prev;
 			showToast('Could not rename folder');
 		}
@@ -395,17 +314,13 @@
 			confirmLabel: 'Delete Folder',
 			destructive: true,
 			onConfirm: async () => {
-				const res = await fetch(`/api/folders/${targetFolder.id}`, { method: 'DELETE' });
-				if (!res.ok) {
+				const result = await deleteFolderApi(targetFolder.id);
+				if (!result) {
 					showToast('Could not delete folder');
 					return;
 				}
-				const { deletedFolderIds, trashedNoteIds } = (await res.json()) as {
-					deletedFolderIds: string[];
-					trashedNoteIds: string[];
-				};
-				const deletedSet = new Set(deletedFolderIds);
-				const trashedSet = new Set(trashedNoteIds);
+				const deletedSet = new Set(result.deletedFolderIds);
+				const trashedSet = new Set(result.trashedNoteIds);
 				const now = Date.now();
 				folders = folders.filter((f) => !deletedSet.has(f.id));
 				notes = notes.map((n) =>
@@ -428,21 +343,15 @@
 		await flushPendingSave();
 		const targetFolderId =
 			folderId ?? activeFolderId ?? folders.find((f) => f.isDefault)?.id ?? null;
-
-		const res = await fetch('/api/notes', {
-			method: 'POST',
-			headers: { 'Content-Type': 'application/json' },
-			body: JSON.stringify({ folderId: targetFolderId, title: '', content: '' })
-		});
-		if (!res.ok) {
+		const created = await createNoteApi(targetFolderId);
+		if (!created) {
 			showToast('Could not create note');
 			return;
 		}
-		const { note: created } = (await res.json()) as { note: NoteDTO };
 		notes = [created, ...notes];
 		selectedNoteId = created.id;
 		activeFolderId = created.folderId;
-		expandFolderAndAncestors(created.folderId);
+		expandedIds = addFolderAncestors(expandedIds, folders, created.folderId);
 		editorMode = 'edit';
 		mobileSidebarOpen = false;
 	}
@@ -450,28 +359,22 @@
 	function handleTitleChange(title: string) {
 		if (!selectedNote || selectedNote.deletedAt) return;
 		const id = selectedNote.id;
-		const now = Date.now();
-		notes = notes.map((n) => (n.id === id ? { ...n, title, updatedAt: now } : n));
+		notes = notes.map((n) => (n.id === id ? { ...n, title, updatedAt: Date.now() } : n));
 		scheduleSave(id);
 	}
 
 	function handleContentChange(content: string) {
 		if (!selectedNote || selectedNote.deletedAt) return;
 		const id = selectedNote.id;
-		const now = Date.now();
-		notes = notes.map((n) => (n.id === id ? { ...n, content, updatedAt: now } : n));
+		notes = notes.map((n) => (n.id === id ? { ...n, content, updatedAt: Date.now() } : n));
 		scheduleSave(id);
 	}
 
 	async function handleTogglePin(target: NoteDTO) {
 		const nextPinned = !target.isPinned;
 		notes = notes.map((n) => (n.id === target.id ? { ...n, isPinned: nextPinned } : n));
-		const res = await fetch(`/api/notes/${target.id}`, {
-			method: 'PATCH',
-			headers: { 'Content-Type': 'application/json' },
-			body: JSON.stringify({ isPinned: nextPinned })
-		});
-		if (!res.ok) {
+		const updated = await patchNoteApi(target.id, { isPinned: nextPinned });
+		if (!updated) {
 			notes = notes.map((n) => (n.id === target.id ? { ...n, isPinned: !nextPinned } : n));
 			showToast('Could not update pin status');
 		}
@@ -483,13 +386,9 @@
 		const prevFolderId = selectedNote.folderId;
 		notes = notes.map((n) => (n.id === noteId ? { ...n, folderId } : n));
 		activeFolderId = folderId;
-		expandFolderAndAncestors(folderId);
-		const res = await fetch(`/api/notes/${noteId}`, {
-			method: 'PATCH',
-			headers: { 'Content-Type': 'application/json' },
-			body: JSON.stringify({ folderId })
-		});
-		if (!res.ok) {
+		expandedIds = addFolderAncestors(expandedIds, folders, folderId);
+		const updated = await patchNoteApi(noteId, { folderId });
+		if (!updated) {
 			notes = notes.map((n) => (n.id === noteId ? { ...n, folderId: prevFolderId } : n));
 			showToast('Could not move note');
 			return;
@@ -499,20 +398,17 @@
 	}
 
 	async function handleSoftDeleteNote(target: NoteDTO) {
-		if (pendingSaveNoteId === target.id) {
-			await flushPendingSave();
-		}
+		if (pendingSaveNoteId === target.id) await flushPendingSave();
 		const now = Date.now();
 		notes = notes.map((n) =>
 			n.id === target.id ? { ...n, deletedAt: now, isPinned: false, updatedAt: now } : n
 		);
 		if (selectedNoteId === target.id) {
-			const nextActive = notes.find((n) => !n.deletedAt && n.id !== target.id);
-			selectedNoteId = nextActive?.id ?? null;
+			selectedNoteId = notes.find((n) => !n.deletedAt && n.id !== target.id)?.id ?? null;
 		}
 
-		const res = await fetch(`/api/notes/${target.id}`, { method: 'DELETE' });
-		if (!res.ok) {
+		const ok = await deleteNoteApi(target.id);
+		if (!ok) {
 			notes = notes.map((n) => (n.id === target.id ? target : n));
 			showToast('Could not delete note');
 			return;
@@ -524,14 +420,13 @@
 	}
 
 	async function handleRestoreNote(target: NoteDTO) {
-		const res = await fetch(`/api/notes/${target.id}/restore`, { method: 'POST' });
-		if (!res.ok) {
+		const restored = await restoreNoteApi(target.id);
+		if (!restored) {
 			showToast('Could not recover note');
 			return;
 		}
-		const { note: restored } = (await res.json()) as { note: NoteDTO };
 		notes = notes.map((n) => (n.id === restored.id ? restored : n));
-		expandFolderAndAncestors(restored.folderId);
+		expandedIds = addFolderAncestors(expandedIds, folders, restored.folderId);
 		showToast('Note recovered');
 	}
 
@@ -542,8 +437,8 @@
 			confirmLabel: 'Delete Permanently',
 			destructive: true,
 			onConfirm: async () => {
-				const res = await fetch(`/api/notes/${target.id}?permanent=true`, { method: 'DELETE' });
-				if (!res.ok) {
+				const ok = await deleteNoteApi(target.id, true);
+				if (!ok) {
 					showToast('Could not permanently delete note');
 					return;
 				}
@@ -563,8 +458,8 @@
 			confirmLabel: 'Empty Trash',
 			destructive: true,
 			onConfirm: async () => {
-				const res = await fetch('/api/trash/empty', { method: 'POST' });
-				if (!res.ok) {
+				const ok = await emptyTrashApi();
+				if (!ok) {
 					showToast('Could not empty trash');
 					return;
 				}
@@ -589,9 +484,7 @@
 	}
 
 	function handleModeChange(next: EditorMode) {
-		if (next === 'view') {
-			void flushPendingSave();
-		}
+		if (next === 'view') void flushPendingSave();
 		editorMode = next;
 		try {
 			localStorage.setItem('magpie-editor-mode', next);
@@ -601,6 +494,38 @@
 	}
 </script>
 
+{#snippet sidebarView(opts: { fullWidth?: boolean; safeArea?: boolean; onClose?: () => void })}
+	<Sidebar
+		user={data.user}
+		{folders}
+		{activeNotes}
+		{trashedNotes}
+		{folderNoteCounts}
+		{activeFolderId}
+		{selectedNoteId}
+		{expandedIds}
+		{themePreference}
+		{vimEnabled}
+		fullWidth={opts.fullWidth}
+		safeArea={opts.safeArea}
+		onClose={opts.onClose}
+		onOpenSearch={openSearchModal}
+		onToggleExpand={handleToggleExpand}
+		onSelectNote={handleSelectNote}
+		onCreateNote={handleCreateNote}
+		onCreateFolder={handleCreateFolder}
+		onRenameFolder={handleRenameFolder}
+		onDeleteFolder={handleRequestDeleteFolder}
+		onTogglePinNote={handleTogglePin}
+		onDeleteNote={handleSoftDeleteNote}
+		onRestoreNote={handleRestoreNote}
+		onPermanentDeleteNote={handleRequestPermanentDelete}
+		onEmptyTrash={handleRequestEmptyTrash}
+		onChangeTheme={applyTheme}
+		onToggleVim={handleToggleVim}
+	/>
+{/snippet}
+
 <svelte:head>
 	<title>
 		{selectedNote?.title.trim() ? `${selectedNote.title.trim()} — Magpie Notes` : 'Magpie Notes'}
@@ -609,195 +534,95 @@
 
 <div class="relative flex h-dvh w-screen overflow-hidden bg-[var(--notes-editor)] text-[var(--notes-text)]">
 	{#if !workspaceReady}
-		<!-- Initial Loading View (prevents flashing empty/unhydrated editor state) -->
-		<div
-			role="status"
-			aria-label="Loading notes"
-			class="flex h-full w-full flex-col items-center justify-center gap-3.5 bg-[var(--notes-editor)] px-6 text-center select-none"
-		>
-			<div
-				class="flex h-12 w-12 flex-col overflow-hidden rounded-2xl border border-black/10 bg-white shadow-sm dark:border-white/10 dark:bg-[#2a2a2e]"
-			>
-				<div class="h-3.5 w-full bg-gradient-to-b from-[#facc15] to-[#eab308]"></div>
-				<div class="flex flex-1 flex-col justify-center gap-1 px-2">
-					<div class="h-[2px] w-full rounded-full bg-black/20 dark:bg-white/25"></div>
-					<div class="h-[2px] w-3/4 rounded-full bg-black/15 dark:bg-white/20"></div>
-				</div>
-			</div>
-			<div class="flex items-center gap-2 text-sm font-medium text-[var(--notes-text-muted)]">
-				<span
-					class="h-3.5 w-3.5 animate-spin rounded-full border-2 border-[var(--notes-border)] border-t-[var(--notes-accent)]"
-					aria-hidden="true"
-				></span>
-				<span>Loading notes…</span>
-			</div>
-		</div>
+		<WorkspaceLoading />
 	{:else}
-	<!-- Single Unified Desktop Sidebar (smooth animated collapse/expand) -->
-	<div
-		class="hidden h-full shrink-0 overflow-hidden transition-[width,opacity] duration-250 ease-[cubic-bezier(0.22,1,0.36,1)] md:block {sidebarOpen
-			? 'w-72 opacity-100 lg:w-80'
-			: 'pointer-events-none w-0 opacity-0'}"
-		aria-hidden={!sidebarOpen}
-	>
-		<Sidebar
-			user={data.user}
-			{folders}
-			{activeNotes}
-			{trashedNotes}
-			{folderNoteCounts}
-			{activeFolderId}
-			{selectedNoteId}
-			{expandedIds}
-			{themePreference}
-			{vimEnabled}
-			onOpenSearch={openSearchModal}
-			onToggleExpand={handleToggleExpand}
-			onSelectNote={handleSelectNote}
-			onCreateNote={handleCreateNote}
-			onCreateFolder={handleCreateFolder}
-			onRenameFolder={handleRenameFolder}
-			onDeleteFolder={handleRequestDeleteFolder}
-			onTogglePinNote={handleTogglePin}
-			onDeleteNote={handleSoftDeleteNote}
-			onRestoreNote={handleRestoreNote}
-			onPermanentDeleteNote={handleRequestPermanentDelete}
-			onEmptyTrash={handleRequestEmptyTrash}
-			onChangeTheme={applyTheme}
-			onToggleVim={handleToggleVim}
-		/>
-	</div>
-
-	{#if !sidebarOpen}
-		<!-- Invisible left-edge hover trigger when sidebar is closed -->
+		<!-- Single Unified Desktop Sidebar (smooth animated collapse/expand) -->
 		<div
-			onmouseenter={openSidebarPeek}
-			class="fixed top-0 bottom-0 left-0 z-30 hidden w-4 md:block"
-			aria-hidden="true"
-		></div>
+			class="hidden h-full shrink-0 overflow-hidden transition-[width,opacity] duration-250 ease-[cubic-bezier(0.22,1,0.36,1)] md:block {sidebarOpen
+				? 'w-72 opacity-100 lg:w-80'
+				: 'pointer-events-none w-0 opacity-0'}"
+			aria-hidden={!sidebarOpen}
+		>
+			{@render sidebarView({})}
+		</div>
 
-		<!-- Floating hover-to-peek sidebar -->
-		<!-- svelte-ignore a11y_no_static_element_interactions -->
-		<div
-			bind:this={peekContainerEl}
-			onmouseenter={openSidebarPeek}
-			onmouseleave={scheduleCloseSidebarPeek}
-			onfocusout={(e) => {
-				const nextFocused = e.relatedTarget as Node | null;
-				if (
-					sidebarPeek &&
-					peekContainerEl &&
-					!peekContainerEl.matches(':hover') &&
-					(!nextFocused || !peekContainerEl.contains(nextFocused))
-				) {
-					scheduleCloseSidebarPeek();
+		{#if !sidebarOpen}
+			<!-- Invisible left-edge hover trigger when sidebar is closed -->
+			<div
+				onmouseenter={openSidebarPeek}
+				class="fixed top-0 bottom-0 left-0 z-30 hidden w-4 md:block"
+				aria-hidden="true"
+			></div>
+
+			<!-- Floating hover-to-peek sidebar -->
+			<!-- svelte-ignore a11y_no_static_element_interactions -->
+			<div
+				bind:this={peekContainerEl}
+				onmouseenter={openSidebarPeek}
+				onmouseleave={scheduleCloseSidebarPeek}
+				onfocusout={(e) => {
+					const nextFocused = e.relatedTarget as Node | null;
+					if (
+						sidebarPeek &&
+						peekContainerEl &&
+						!peekContainerEl.matches(':hover') &&
+						(!nextFocused || !peekContainerEl.contains(nextFocused))
+					) {
+						scheduleCloseSidebarPeek();
+					}
+				}}
+				class="fixed top-[calc(0.5rem+env(safe-area-inset-top))] bottom-[calc(0.5rem+env(safe-area-inset-bottom))] left-[calc(0.5rem+env(safe-area-inset-left))] z-40 hidden overflow-hidden rounded-2xl border border-[var(--notes-border)] bg-[var(--notes-sidebar)] shadow-2xl shadow-black/15 transition-[transform,opacity] duration-250 ease-[cubic-bezier(0.22,1,0.36,1)] md:block dark:shadow-black/50 {sidebarPeek
+					? 'translate-x-0 opacity-100'
+					: 'pointer-events-none -translate-x-[calc(100%+16px)] opacity-0'}"
+			>
+				{@render sidebarView({ safeArea: false })}
+			</div>
+		{/if}
+
+		<!-- Mobile Full-Screen Sidebar View -->
+		{#if mobileSidebarOpen}
+			<div
+				transition:fly={{ y: 18, duration: 220, easing: cubicOut }}
+				class="fixed inset-0 z-40 flex h-dvh w-screen flex-col bg-[var(--notes-sidebar)] md:hidden"
+				role="dialog"
+				aria-modal="true"
+				aria-label="Folders and notes"
+				tabindex="-1"
+			>
+				{@render sidebarView({ fullWidth: true, onClose: () => (mobileSidebarOpen = false) })}
+			</div>
+		{/if}
+
+		<!-- Main Note Editor / Live Preview Pane -->
+		<div class="flex h-full min-w-0 flex-1">
+			<MarkdownEditor
+				bind:this={markdownEditorRef}
+				note={selectedNote}
+				{folders}
+				mode={editorMode}
+				{saveState}
+				{sidebarOpen}
+				{vimEnabled}
+				onToggleSidebar={toggleDesktopSidebar}
+				onOpenMobileSidebar={() => (mobileSidebarOpen = true)}
+				onModeChange={handleModeChange}
+				onTitleChange={handleTitleChange}
+				onContentChange={handleContentChange}
+				onSaveNow={() => {
+					void flushPendingSave();
+					showToast('Saved');
+				}}
+				onMoveFolder={handleMoveFolder}
+				onTogglePin={() => selectedNote && handleTogglePin(selectedNote)}
+				onDelete={() => selectedNote && handleSoftDeleteNote(selectedNote)}
+				onRestore={() => selectedNote && handleRestoreNote(selectedNote)}
+				onPermanentDelete={() => selectedNote && handleRequestPermanentDelete(selectedNote)}
+				onCreateNote={() => handleCreateNote(activeFolderId)}
+				onNotify={(message, duration) =>
+					showToast(message, undefined, duration ? Math.min(Math.max(duration, 1400), 2800) : 2000)
 				}
-			}}
-			class="fixed top-[calc(0.5rem+env(safe-area-inset-top))] bottom-[calc(0.5rem+env(safe-area-inset-bottom))] left-[calc(0.5rem+env(safe-area-inset-left))] z-40 hidden overflow-hidden rounded-2xl border border-[var(--notes-border)] bg-[var(--notes-sidebar)] shadow-2xl shadow-black/15 transition-[transform,opacity] duration-250 ease-[cubic-bezier(0.22,1,0.36,1)] md:block dark:shadow-black/50 {sidebarPeek
-				? 'translate-x-0 opacity-100'
-				: 'pointer-events-none -translate-x-[calc(100%+16px)] opacity-0'}"
-		>
-			<Sidebar
-				user={data.user}
-				{folders}
-				{activeNotes}
-				{trashedNotes}
-				{folderNoteCounts}
-				{activeFolderId}
-				{selectedNoteId}
-				{expandedIds}
-				{themePreference}
-				{vimEnabled}
-				safeArea={false}
-				onOpenSearch={openSearchModal}
-				onToggleExpand={handleToggleExpand}
-				onSelectNote={handleSelectNote}
-				onCreateNote={handleCreateNote}
-				onCreateFolder={handleCreateFolder}
-				onRenameFolder={handleRenameFolder}
-				onDeleteFolder={handleRequestDeleteFolder}
-				onTogglePinNote={handleTogglePin}
-				onDeleteNote={handleSoftDeleteNote}
-				onRestoreNote={handleRestoreNote}
-				onPermanentDeleteNote={handleRequestPermanentDelete}
-				onEmptyTrash={handleRequestEmptyTrash}
-				onChangeTheme={applyTheme}
-				onToggleVim={handleToggleVim}
 			/>
 		</div>
-	{/if}
-
-	<!-- Mobile Full-Screen Sidebar View -->
-	{#if mobileSidebarOpen}
-		<div
-			transition:fly={{ y: 18, duration: 220, easing: cubicOut }}
-			class="fixed inset-0 z-40 flex h-dvh w-screen flex-col bg-[var(--notes-sidebar)] md:hidden"
-			role="dialog"
-			aria-modal="true"
-			aria-label="Folders and notes"
-			tabindex="-1"
-		>
-			<Sidebar
-				user={data.user}
-				{folders}
-				{activeNotes}
-				{trashedNotes}
-				{folderNoteCounts}
-				{activeFolderId}
-				{selectedNoteId}
-				{expandedIds}
-				{themePreference}
-				{vimEnabled}
-				fullWidth={true}
-				onClose={() => (mobileSidebarOpen = false)}
-				onOpenSearch={openSearchModal}
-				onToggleExpand={handleToggleExpand}
-				onSelectNote={handleSelectNote}
-				onCreateNote={handleCreateNote}
-				onCreateFolder={handleCreateFolder}
-				onRenameFolder={handleRenameFolder}
-				onDeleteFolder={handleRequestDeleteFolder}
-				onTogglePinNote={handleTogglePin}
-				onDeleteNote={handleSoftDeleteNote}
-				onRestoreNote={handleRestoreNote}
-				onPermanentDeleteNote={handleRequestPermanentDelete}
-				onEmptyTrash={handleRequestEmptyTrash}
-				onChangeTheme={applyTheme}
-				onToggleVim={handleToggleVim}
-			/>
-		</div>
-	{/if}
-
-	<!-- Main Note Editor / Live Preview Pane -->
-	<div class="flex h-full min-w-0 flex-1">
-		<MarkdownEditor
-			bind:this={markdownEditorRef}
-			note={selectedNote}
-			{folders}
-			mode={editorMode}
-			{saveState}
-			{sidebarOpen}
-			{vimEnabled}
-			onToggleSidebar={toggleDesktopSidebar}
-			onOpenMobileSidebar={() => (mobileSidebarOpen = true)}
-			onModeChange={handleModeChange}
-			onTitleChange={handleTitleChange}
-			onContentChange={handleContentChange}
-			onSaveNow={() => {
-				void flushPendingSave();
-				showToast('Saved');
-			}}
-			onMoveFolder={handleMoveFolder}
-			onTogglePin={() => selectedNote && handleTogglePin(selectedNote)}
-			onDelete={() => selectedNote && handleSoftDeleteNote(selectedNote)}
-			onRestore={() => selectedNote && handleRestoreNote(selectedNote)}
-			onPermanentDelete={() => selectedNote && handleRequestPermanentDelete(selectedNote)}
-			onCreateNote={() => handleCreateNote(activeFolderId)}
-			onNotify={(message, duration) =>
-				showToast(message, undefined, duration ? Math.min(Math.max(duration, 1400), 2800) : 2000)
-			}
-		/>
-	</div>
 	{/if}
 </div>
 
@@ -816,57 +641,7 @@
 	}}
 />
 
-<!-- Confirmation Dialog -->
-{#if confirmModal}
-	<div
-		transition:fade={{ duration: 150 }}
-		class="fixed inset-0 z-50 flex items-center justify-center bg-black/45 p-4 backdrop-blur-[2px]"
-		role="dialog"
-		aria-modal="true"
-		aria-labelledby="confirm-dialog-title"
-	>
-		<div
-			transition:scale={{ start: 0.95, duration: 180, easing: cubicOut }}
-			class="w-full max-w-sm rounded-2xl border border-[var(--notes-border)] bg-[var(--notes-editor)] p-5 shadow-2xl"
-		>
-			<h3 id="confirm-dialog-title" class="text-lg font-semibold text-[var(--notes-text)]">
-				{confirmModal.title}
-			</h3>
-			<p class="mt-2 text-[15px] leading-relaxed text-[var(--notes-text-secondary)]">
-				{confirmModal.description}
-			</p>
-			<div class="mt-5 flex justify-end gap-2">
-				<button
-					type="button"
-					disabled={confirmBusy}
-					onclick={() => (confirmModal = null)}
-					class="rounded-lg border border-[var(--notes-border)] bg-[var(--notes-surface)] px-4 py-2 text-sm font-medium text-[var(--notes-text)] transition hover:bg-[var(--notes-hover)]"
-				>
-					Cancel
-				</button>
-				<button
-					type="button"
-					disabled={confirmBusy}
-					onclick={async () => {
-						if (!confirmModal) return;
-						confirmBusy = true;
-						try {
-							await confirmModal.onConfirm();
-							confirmModal = null;
-						} finally {
-							confirmBusy = false;
-						}
-					}}
-					class="rounded-lg px-4 py-2 text-sm font-semibold text-white transition disabled:opacity-50 {confirmModal.destructive
-						? 'bg-red-600 hover:bg-red-700'
-						: 'bg-[var(--notes-accent)] hover:bg-[var(--notes-accent-hover)] dark:text-[#1c1c1e]'}"
-				>
-					{confirmBusy ? 'Working…' : confirmModal.confirmLabel}
-				</button>
-			</div>
-		</div>
-	</div>
-{/if}
+<ConfirmDialog modal={confirmModal} onClose={() => (confirmModal = null)} />
 
 <!-- Minimal Floating Toast (always above the floating edit dock) -->
 {#if toast}

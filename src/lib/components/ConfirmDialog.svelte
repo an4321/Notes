@@ -1,0 +1,71 @@
+<script lang="ts">
+	import { fade, scale } from 'svelte/transition';
+	import { cubicOut } from 'svelte/easing';
+
+	export interface ConfirmModalConfig {
+		title: string;
+		description: string;
+		confirmLabel: string;
+		destructive?: boolean;
+		onConfirm: () => Promise<void>;
+	}
+
+	interface Props {
+		modal: ConfirmModalConfig | null;
+		onClose: () => void;
+	}
+
+	let { modal, onClose }: Props = $props();
+	let busy = $state(false);
+</script>
+
+{#if modal}
+	<div
+		transition:fade={{ duration: 150 }}
+		class="fixed inset-0 z-50 flex items-center justify-center bg-black/45 p-4 backdrop-blur-[2px]"
+		role="dialog"
+		aria-modal="true"
+		aria-labelledby="confirm-dialog-title"
+	>
+		<div
+			transition:scale={{ start: 0.95, duration: 180, easing: cubicOut }}
+			class="w-full max-w-sm rounded-2xl border border-[var(--notes-border)] bg-[var(--notes-editor)] p-5 shadow-2xl"
+		>
+			<h3 id="confirm-dialog-title" class="text-lg font-semibold text-[var(--notes-text)]">
+				{modal.title}
+			</h3>
+			<p class="mt-2 text-[15px] leading-relaxed text-[var(--notes-text-secondary)]">
+				{modal.description}
+			</p>
+			<div class="mt-5 flex justify-end gap-2">
+				<button
+					type="button"
+					disabled={busy}
+					onclick={onClose}
+					class="rounded-lg border border-[var(--notes-border)] bg-[var(--notes-surface)] px-4 py-2 text-sm font-medium text-[var(--notes-text)] transition hover:bg-[var(--notes-hover)]"
+				>
+					Cancel
+				</button>
+				<button
+					type="button"
+					disabled={busy}
+					onclick={async () => {
+						if (!modal) return;
+						busy = true;
+						try {
+							await modal.onConfirm();
+							onClose();
+						} finally {
+							busy = false;
+						}
+					}}
+					class="rounded-lg px-4 py-2 text-sm font-semibold text-white transition disabled:opacity-50 {modal.destructive
+						? 'bg-red-600 hover:bg-red-700'
+						: 'bg-[var(--notes-accent)] hover:bg-[var(--notes-accent-hover)] dark:text-[#1c1c1e]'}"
+				>
+					{busy ? 'Working…' : modal.confirmLabel}
+				</button>
+			</div>
+		</div>
+	</div>
+{/if}
