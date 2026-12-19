@@ -92,7 +92,7 @@
 <div>
 	<!-- Folder Row -->
 	<div
-		class="group relative flex min-h-[32px] items-center gap-1 rounded-lg px-1.5 py-1 text-[13.5px] transition-colors select-none {isActiveFolder
+		class="group relative flex min-h-[38px] items-center gap-1 rounded-lg px-1.5 py-1.5 text-[15px] transition-colors select-none md:min-h-[32px] md:py-1 md:text-[13.5px] {isActiveFolder
 			? 'bg-black/[0.045] font-medium text-[var(--notes-text)] dark:bg-white/[0.06]'
 			: 'text-[var(--notes-text)] hover:bg-[var(--notes-hover)]'}"
 		role="treeitem"
@@ -130,7 +130,7 @@
 							cancelRename();
 						}
 					}}
-					class="min-w-0 flex-1 rounded border border-[var(--notes-accent)] bg-[var(--notes-editor)] px-1.5 py-0.5 text-[13px] text-[var(--notes-text)] outline-none"
+					class="min-w-0 flex-1 rounded border border-[var(--notes-accent)] bg-[var(--notes-editor)] px-1.5 py-0.5 text-base text-[var(--notes-text)] outline-none md:text-[13px]"
 					aria-label="Rename folder"
 				/>
 			</div>
@@ -238,7 +238,7 @@
 			{#each folderNotes as item (item.id)}
 				{@const isSelected = selectedNoteId === item.id}
 				<div
-					class="group relative flex min-h-[32px] items-center gap-1.5 rounded-lg px-2 py-1 transition-colors {isSelected
+					class="group relative flex min-h-[38px] items-center gap-1.5 rounded-lg px-2 py-1.5 transition-colors md:min-h-[32px] md:py-1 {isSelected
 						? 'bg-[var(--notes-accent-selected)] text-[var(--notes-text)]'
 						: 'text-[var(--notes-text)] hover:bg-[var(--notes-hover)]'}"
 				>
@@ -252,7 +252,7 @@
 						{:else}
 							<FileTextIcon class="h-3.5 w-3.5 shrink-0 text-[var(--notes-text-muted)]" />
 						{/if}
-						<span class="min-w-0 flex-1 truncate text-[13px] {isSelected ? 'font-medium' : ''}">
+						<span class="min-w-0 flex-1 truncate text-[15px] md:text-[13px] {isSelected ? 'font-medium' : ''}">
 							{item.title.trim() || 'New Note'}
 						</span>
 						<span

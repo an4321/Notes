@@ -29,6 +29,7 @@
 		themePreference: ThemePreference;
 		vimEnabled: boolean;
 		fullWidth?: boolean;
+		safeArea?: boolean;
 		onClose?: () => void;
 		onOpenSearch: () => void;
 		onToggleExpand: (folderId: string) => void;
@@ -58,6 +59,7 @@
 		themePreference,
 		vimEnabled,
 		fullWidth = false,
+		safeArea = true,
 		onClose,
 		onOpenSearch,
 		onToggleExpand,
@@ -173,7 +175,11 @@
 <aside
 	class="flex h-full shrink-0 flex-col bg-[var(--notes-sidebar)] select-none {fullWidth
 		? 'w-full'
-		: 'w-72 border-r border-[var(--notes-border)] lg:w-80'}"
+		: 'w-72 border-r border-[var(--notes-border)] lg:w-80'} {safeArea
+		? fullWidth
+			? 'pt-[env(safe-area-inset-top)] pr-[env(safe-area-inset-right)] pb-[env(safe-area-inset-bottom)] pl-[env(safe-area-inset-left)]'
+			: 'pt-[env(safe-area-inset-top)] pb-[env(safe-area-inset-bottom)] pl-[env(safe-area-inset-left)]'
+		: ''}"
 	aria-label="Workspace sidebar"
 >
 	<!-- Top Brand Header + Quick Create Actions -->
@@ -231,7 +237,7 @@
 			type="button"
 			onclick={onOpenSearch}
 			aria-label="Search notes"
-			class="flex w-full items-center gap-2 rounded-lg border border-transparent bg-black/[0.045] px-2.5 py-1.5 text-left text-[13px] text-[var(--notes-text-muted)] transition hover:bg-black/[0.07] hover:text-[var(--notes-text-secondary)] dark:bg-white/[0.06] dark:hover:bg-white/[0.09]"
+			class="flex w-full items-center gap-2 rounded-lg border border-transparent bg-black/[0.045] px-2.5 py-2 text-left text-[15px] text-[var(--notes-text-muted)] transition hover:bg-black/[0.07] hover:text-[var(--notes-text-secondary)] md:py-1.5 md:text-[13px] dark:bg-white/[0.06] dark:hover:bg-white/[0.09]"
 		>
 			<SearchIcon class="h-3.5 w-3.5 shrink-0" />
 			<span class="min-w-0 flex-1 truncate">Search notes</span>
@@ -273,7 +279,7 @@
 								if (e.key === 'Escape') creatingFolder = false;
 							}}
 							placeholder="Folder name"
-							class="min-w-0 flex-1 rounded-md border border-[var(--notes-border)] bg-[var(--notes-surface)] px-2 py-1 text-xs text-[var(--notes-text)] outline-none focus:border-[var(--notes-accent)]"
+							class="min-w-0 flex-1 rounded-md border border-[var(--notes-border)] bg-[var(--notes-surface)] px-2 py-1 text-base text-[var(--notes-text)] outline-none focus:border-[var(--notes-accent)] md:text-xs"
 						/>
 						<button
 							type="submit"
@@ -326,7 +332,7 @@
 					<button
 						type="button"
 						onclick={() => (trashExpanded = !trashExpanded)}
-						class="flex min-w-0 flex-1 items-center gap-1.5 text-left text-[13px] font-medium text-[var(--notes-text)]"
+						class="flex min-w-0 flex-1 items-center gap-1.5 text-left text-[15px] font-medium text-[var(--notes-text)] md:text-[13px]"
 						aria-expanded={trashExpanded}
 					>
 						<ChevronRightIcon

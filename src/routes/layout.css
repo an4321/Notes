@@ -20,7 +20,16 @@
 		--notes-hover: rgba(0, 0, 0, 0.045);
 		--notes-surface: #f5f5f7;
 		--notes-danger: #d92d20;
-		--notes-line-height: calc(0.965rem * 1.7);
+		--notes-font-size: 1rem;
+		--notes-line-height: calc(var(--notes-font-size) * 1.7);
+		--keyboard-offset: 0px;
+		--mobile-bar-bottom: calc(0.875rem + env(safe-area-inset-bottom, 0px));
+	}
+
+	@media (min-width: 768px) {
+		:root {
+			--notes-font-size: 0.965rem;
+		}
 	}
 
 	.dark {
@@ -53,6 +62,8 @@
 			Helvetica, Arial, sans-serif;
 		-webkit-font-smoothing: antialiased;
 		-moz-osx-font-smoothing: grayscale;
+		-webkit-text-size-adjust: 100%;
+		touch-action: pan-x pan-y;
 	}
 
 	/* Refined macOS-like thin scrollbars */
@@ -83,7 +94,7 @@
 /* Apple Notes Markdown Preview Typography */
 .notes-markdown {
 	color: var(--notes-text);
-	font-size: 0.965rem;
+	font-size: var(--notes-font-size);
 	line-height: 1.7;
 	word-break: break-word;
 }
@@ -358,7 +369,7 @@
 	font-family:
 		-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'SF Pro Display', 'Segoe UI', Roboto,
 		Helvetica, Arial, sans-serif;
-	font-size: 0.965rem;
+	font-size: var(--notes-font-size);
 	line-height: 1.7;
 	margin-left: -1.75rem;
 	outline: none !important;
@@ -550,13 +561,19 @@
 
 .magpie-cm-host .cm-editor .cm-md-codeblock {
 	font-family: 'SF Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
-	font-size: 0.84rem;
+	font-size: 1rem;
 	line-height: 1.55;
 	background: rgba(128, 128, 134, 0.085);
 	padding-left: 1rem !important;
 	padding-right: 1rem !important;
 	border-left: 1px solid var(--notes-border);
 	border-right: 1px solid var(--notes-border);
+}
+
+@media (min-width: 768px) {
+	.magpie-cm-host .cm-editor .cm-md-codeblock {
+		font-size: 0.84rem;
+	}
 }
 
 .dark .magpie-cm-host .cm-editor .cm-md-codeblock {
@@ -585,7 +602,13 @@
 
 .magpie-cm-host .cm-md-table {
 	font-family: 'SF Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
-	font-size: 0.86rem;
+	font-size: 1rem;
+}
+
+@media (min-width: 768px) {
+	.magpie-cm-host .cm-md-table {
+		font-size: 0.86rem;
+	}
 }
 
 .magpie-cm-host .cm-md-table-header {
@@ -678,7 +701,14 @@
 	backdrop-filter: blur(16px);
 	-webkit-backdrop-filter: blur(16px);
 	font-family: 'SF Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
-	font-size: 0.78rem;
+	font-size: 1rem;
+}
+
+@media (min-width: 768px) {
+	.magpie-vim-panel-host .cm-panels,
+	.magpie-vim-panel-host .cm-panels.cm-panels-bottom {
+		font-size: 0.78rem;
+	}
 }
 
 .dark .magpie-vim-panel-host .cm-panels,

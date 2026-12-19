@@ -41,13 +41,13 @@
 </svelte:head>
 
 <div
-	class="relative flex min-h-screen flex-col items-center justify-center bg-[var(--notes-sidebar)] px-4 py-12 text-[var(--notes-text)]"
+	class="relative flex min-h-dvh flex-col items-center justify-center bg-[var(--notes-sidebar)] px-4 pt-[calc(3rem+env(safe-area-inset-top))] pb-[calc(3rem+env(safe-area-inset-bottom))] text-[var(--notes-text)]"
 >
 	<!-- Theme Toggle -->
 	<button
 		type="button"
 		onclick={toggleTheme}
-		class="absolute top-5 right-5 inline-flex items-center gap-2 rounded-full border border-[var(--notes-border)] bg-[var(--notes-editor)] px-3.5 py-1.5 text-xs font-medium text-[var(--notes-text-secondary)] shadow-xs transition hover:text-[var(--notes-text)]"
+		class="absolute top-[calc(1.25rem+env(safe-area-inset-top))] right-[calc(1.25rem+env(safe-area-inset-right))] inline-flex items-center gap-2 rounded-full border border-[var(--notes-border)] bg-[var(--notes-editor)] px-3.5 py-1.5 text-xs font-medium text-[var(--notes-text-secondary)] shadow-xs transition hover:text-[var(--notes-text)]"
 		aria-label="Toggle color theme"
 	>
 		{#if isDark}
@@ -155,7 +155,7 @@
 							autocomplete="name"
 							value={form && 'name' in form ? (form.name ?? '') : ''}
 							placeholder="Alex Morgan"
-							class="w-full rounded-lg border border-[var(--notes-border)] bg-[var(--notes-surface)] px-3.5 py-2.5 text-sm text-[var(--notes-text)] placeholder-[var(--notes-text-muted)] transition outline-none focus:border-[var(--notes-accent)] focus:ring-2 focus:ring-[var(--notes-accent)]/25"
+							class="w-full rounded-lg border border-[var(--notes-border)] bg-[var(--notes-surface)] px-3.5 py-2.5 text-base text-[var(--notes-text)] placeholder-[var(--notes-text-muted)] transition outline-none focus:border-[var(--notes-accent)] focus:ring-2 focus:ring-[var(--notes-accent)]/25 sm:text-sm"
 						/>
 					</div>
 				{/if}
@@ -175,7 +175,7 @@
 						autocomplete="email"
 						value={form && 'email' in form ? (form.email ?? '') : ''}
 						placeholder="you@example.com"
-						class="w-full rounded-lg border border-[var(--notes-border)] bg-[var(--notes-surface)] px-3.5 py-2.5 text-sm text-[var(--notes-text)] placeholder-[var(--notes-text-muted)] transition outline-none focus:border-[var(--notes-accent)] focus:ring-2 focus:ring-[var(--notes-accent)]/25"
+						class="w-full rounded-lg border border-[var(--notes-border)] bg-[var(--notes-surface)] px-3.5 py-2.5 text-base text-[var(--notes-text)] placeholder-[var(--notes-text-muted)] transition outline-none focus:border-[var(--notes-accent)] focus:ring-2 focus:ring-[var(--notes-accent)]/25 sm:text-sm"
 					/>
 				</div>
 
@@ -194,7 +194,7 @@
 						minlength={mode === 'signup' ? 8 : undefined}
 						autocomplete={mode === 'signin' ? 'current-password' : 'new-password'}
 						placeholder={mode === 'signup' ? 'At least 8 characters' : 'Enter your password'}
-						class="w-full rounded-lg border border-[var(--notes-border)] bg-[var(--notes-surface)] px-3.5 py-2.5 text-sm text-[var(--notes-text)] placeholder-[var(--notes-text-muted)] transition outline-none focus:border-[var(--notes-accent)] focus:ring-2 focus:ring-[var(--notes-accent)]/25"
+						class="w-full rounded-lg border border-[var(--notes-border)] bg-[var(--notes-surface)] px-3.5 py-2.5 text-base text-[var(--notes-text)] placeholder-[var(--notes-text-muted)] transition outline-none focus:border-[var(--notes-accent)] focus:ring-2 focus:ring-[var(--notes-accent)]/25 sm:text-sm"
 					/>
 				</div>
 

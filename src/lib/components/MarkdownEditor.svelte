@@ -469,9 +469,17 @@
 />
 
 <main class="relative flex h-full min-w-0 flex-1 flex-col bg-[var(--notes-editor)]" aria-label="Note editor">
-	<!-- Desktop Top macOS Toolbar -->
+	<!-- Mobile Top Safe-Area Cap (prevents scrolled content from sitting behind iOS status bar / top blur) -->
+	<div
+		class="h-[env(safe-area-inset-top)] shrink-0 md:hidden {isTrashed
+			? 'bg-[var(--notes-accent-soft)]'
+			: 'bg-[var(--notes-editor)]'}"
+		aria-hidden="true"
+	></div>
+
+	<!-- Desktop / iPad Top Toolbar (safe-area aware) -->
 	<header
-		class="hidden h-13 shrink-0 items-center justify-between gap-2 border-b border-[var(--notes-border)] bg-[var(--notes-toolbar)] px-3 backdrop-blur-md md:flex"
+		class="hidden h-[calc(3.25rem+env(safe-area-inset-top))] shrink-0 items-center justify-between gap-2 border-b border-[var(--notes-border)] bg-[var(--notes-toolbar)] pt-[env(safe-area-inset-top)] pr-[calc(0.75rem+env(safe-area-inset-right))] pl-3 backdrop-blur-md md:flex"
 	>
 		<!-- Left toolbar controls -->
 		<div class="flex items-center gap-1">
@@ -620,7 +628,7 @@
 			</div>
 		</div>
 
-		<div class="flex-1 overflow-y-auto px-9 py-7 md:px-14">
+		<div class="flex-1 overflow-y-auto py-6 pr-[calc(2rem+env(safe-area-inset-right))] pl-[calc(2rem+env(safe-area-inset-left))] md:py-7 md:pr-[calc(3.5rem+env(safe-area-inset-right))] md:pl-[calc(3.5rem+env(safe-area-inset-left))]">
 			<div class="mx-auto max-w-3xl">
 				<p class="mb-4 text-center text-xs text-[var(--notes-text-muted)]">
 					Deleted {note.deletedAt ? formatFullDate(note.deletedAt) : ''}
@@ -635,7 +643,7 @@
 		</div>
 	{:else}
 		<!-- Unified Single-Pane Canvas (CodeMirror 6 Live Preview OR Clean View Mode) -->
-		<div class="flex-1 overflow-y-auto px-9 py-6 md:px-14">
+		<div class="flex-1 overflow-y-auto py-5 pr-[calc(2rem+env(safe-area-inset-right))] pl-[calc(2rem+env(safe-area-inset-left))] md:py-6 md:pr-[calc(3.5rem+env(safe-area-inset-right))] md:pl-[calc(3.5rem+env(safe-area-inset-left))]">
 			<div class="mx-auto flex min-h-full max-w-3xl flex-col">
 				<!-- Centered Apple Notes Metadata -->
 				<div
@@ -691,7 +699,7 @@
 					<!-- svelte-ignore a11y_no_static_element_interactions -->
 					<div
 						onclick={enterEditAtBottom}
-						class="flex flex-1 cursor-text flex-col pb-28"
+						class="flex flex-1 cursor-text flex-col pb-[calc(7rem+env(safe-area-inset-bottom,0px)+var(--keyboard-offset))]"
 						aria-label="Note view mode"
 					>
 						{#if !note.content.trim()}
@@ -774,7 +782,7 @@
 						<!-- svelte-ignore a11y_no_static_element_interactions -->
 						<div
 							onclick={() => cmEditorRef?.focus('end')}
-							class="min-h-36 flex-1 cursor-text pb-28"
+							class="min-h-36 flex-1 cursor-text pb-[calc(7rem+env(safe-area-inset-bottom,0px)+var(--keyboard-offset))]"
 							aria-hidden="true"
 						></div>
 					</div>
@@ -842,12 +850,13 @@
 	<!-- Dedicated Floating Overlay for Vim :ex / /search Panels (always above the edit dock) -->
 	<div
 		bind:this={vimPanelHostEl}
-		class="magpie-vim-panel-host pointer-events-none absolute inset-x-0 bottom-20 z-30 flex justify-center px-4 md:bottom-[5.5rem]"
+		class="magpie-vim-panel-host pointer-events-none fixed inset-x-0 bottom-[calc(var(--mobile-bar-bottom)+3.75rem)] z-30 flex justify-center px-4 md:absolute md:bottom-[5.5rem]"
 	></div>
 
-	<!-- Mobile 3-Section Floating Bottom Bar -->
+	<!-- Mobile 3-Section Floating Bottom Bar (safe-area aware & lifts above virtual keyboard) -->
 	<div
-		class="pointer-events-none absolute inset-x-0 bottom-4 z-20 flex items-center gap-2 px-3 pb-[env(safe-area-inset-bottom)] md:hidden"
+		class="pointer-events-none fixed inset-x-0 z-20 flex items-center gap-2 transition-[bottom] duration-100 ease-out md:hidden"
+		style="bottom: var(--mobile-bar-bottom); padding-left: calc(0.75rem + env(safe-area-inset-left, 0px)); padding-right: calc(0.75rem + env(safe-area-inset-right, 0px));"
 		aria-label="Mobile navigation and note controls"
 	>
 		<!-- Section 1: Menu Button -->

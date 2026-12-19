@@ -150,7 +150,7 @@
 {#if open}
 	<div
 		transition:fade={{ duration: 140 }}
-		class="fixed inset-0 z-50 flex items-start justify-center px-4 pt-[12vh] sm:pt-[15vh]"
+		class="fixed inset-0 z-50 flex items-start justify-center px-4 pt-[max(12vh,calc(1rem+env(safe-area-inset-top)))] sm:pt-[max(15vh,calc(1.5rem+env(safe-area-inset-top)))]"
 		role="dialog"
 		aria-modal="true"
 		aria-label="Search notes"
@@ -181,7 +181,7 @@
 					oninput={() => (activeIndex = 0)}
 					placeholder="Search notes by title, content, or folder…"
 					aria-label="Search notes"
-					class="min-w-0 flex-1 bg-transparent text-sm text-[var(--notes-text)] placeholder-[var(--notes-text-muted)] outline-none"
+					class="min-w-0 flex-1 bg-transparent text-base text-[var(--notes-text)] placeholder-[var(--notes-text-muted)] outline-none sm:text-sm"
 				/>
 				{#if query}
 					<button

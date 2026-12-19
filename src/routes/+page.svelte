@@ -607,7 +607,7 @@
 	</title>
 </svelte:head>
 
-<div class="relative flex h-screen w-screen overflow-hidden bg-[var(--notes-editor)] text-[var(--notes-text)]">
+<div class="relative flex h-dvh w-screen overflow-hidden bg-[var(--notes-editor)] text-[var(--notes-text)]">
 	{#if !workspaceReady}
 		<!-- Initial Loading View (prevents flashing empty/unhydrated editor state) -->
 		<div
@@ -693,7 +693,7 @@
 					scheduleCloseSidebarPeek();
 				}
 			}}
-			class="fixed top-2 bottom-2 left-2 z-40 hidden overflow-hidden rounded-2xl border border-[var(--notes-border)] bg-[var(--notes-sidebar)] shadow-2xl shadow-black/15 transition-[transform,opacity] duration-250 ease-[cubic-bezier(0.22,1,0.36,1)] md:block dark:shadow-black/50 {sidebarPeek
+			class="fixed top-[calc(0.5rem+env(safe-area-inset-top))] bottom-[calc(0.5rem+env(safe-area-inset-bottom))] left-[calc(0.5rem+env(safe-area-inset-left))] z-40 hidden overflow-hidden rounded-2xl border border-[var(--notes-border)] bg-[var(--notes-sidebar)] shadow-2xl shadow-black/15 transition-[transform,opacity] duration-250 ease-[cubic-bezier(0.22,1,0.36,1)] md:block dark:shadow-black/50 {sidebarPeek
 				? 'translate-x-0 opacity-100'
 				: 'pointer-events-none -translate-x-[calc(100%+16px)] opacity-0'}"
 		>
@@ -708,6 +708,7 @@
 				{expandedIds}
 				{themePreference}
 				{vimEnabled}
+				safeArea={false}
 				onOpenSearch={openSearchModal}
 				onToggleExpand={handleToggleExpand}
 				onSelectNote={handleSelectNote}
@@ -730,7 +731,7 @@
 	{#if mobileSidebarOpen}
 		<div
 			transition:fly={{ y: 18, duration: 220, easing: cubicOut }}
-			class="fixed inset-0 z-40 flex h-dvh w-screen flex-col bg-[var(--notes-sidebar)] pt-[env(safe-area-inset-top)] pb-[env(safe-area-inset-bottom)] md:hidden"
+			class="fixed inset-0 z-40 flex h-dvh w-screen flex-col bg-[var(--notes-sidebar)] md:hidden"
 			role="dialog"
 			aria-modal="true"
 			aria-label="Folders and notes"
@@ -873,7 +874,7 @@
 		transition:fly={{ y: 8, duration: 160, easing: cubicOut }}
 		role="status"
 		aria-live="polite"
-		class="fixed right-4 bottom-20 z-[60] flex max-w-[min(90vw,22rem)] items-center gap-2.5 rounded-full border border-[var(--notes-border)] bg-[var(--notes-toolbar)] px-3.5 py-1.5 text-xs font-medium text-[var(--notes-text)] shadow-md shadow-black/10 backdrop-blur-xl md:right-5 dark:shadow-black/45 {editorMode ===
+		class="fixed right-4 bottom-[calc(var(--mobile-bar-bottom)+3.75rem)] z-[60] flex max-w-[min(90vw,22rem)] items-center gap-2.5 rounded-full border border-[var(--notes-border)] bg-[var(--notes-toolbar)] px-3.5 py-1.5 text-xs font-medium text-[var(--notes-text)] shadow-md shadow-black/10 backdrop-blur-xl md:right-5 dark:shadow-black/45 {editorMode ===
 			'edit' &&
 		selectedNote &&
 		!selectedNote.deletedAt
