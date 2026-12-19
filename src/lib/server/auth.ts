@@ -27,6 +27,12 @@ export const auth = betterAuth({
 	trustedOrigins,
 	secret: BETTER_AUTH_SECRET,
 	database: drizzleAdapter(db, { provider: 'sqlite' }),
+	session: {
+		cookieCache: {
+			enabled: true,
+			maxAge: 5 * 60
+		}
+	},
 	emailAndPassword: { enabled: true },
 	...(githubAuthEnabled
 		? {

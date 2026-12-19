@@ -411,7 +411,7 @@
 		pendingSaveNoteId = noteId;
 		saveState = 'saving';
 		if (saveTimer) clearTimeout(saveTimer);
-		saveTimer = setTimeout(() => void flushPendingSave(), 450);
+		saveTimer = setTimeout(() => void flushPendingSave(), 1500);
 	}
 
 	async function handleSelectNote(noteId: string) {
