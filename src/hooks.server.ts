@@ -21,7 +21,7 @@ const handleBetterAuth: Handle = async ({ event, resolve }) => {
 	}
 
 	// Instantiate Better Auth per request so Cloudflare D1 bindings never leak across isolates
-	const auth = createAuth();
+	const auth = createAuth(event.url.origin);
 	event.locals.auth = auth;
 
 	// Better Auth handles its own session/cookie lifecycle under /api/auth/*

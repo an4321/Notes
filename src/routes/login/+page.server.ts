@@ -14,7 +14,7 @@ export const load: PageServerLoad = ({ locals }) => {
 };
 
 export const actions: Actions = {
-	signIn: async ({ locals, request }) => {
+	signIn: async ({ locals, request, url }) => {
 		const formData = await request.formData();
 		const email = String(formData.get('email') ?? '').trim();
 		const password = String(formData.get('password') ?? '');
@@ -28,7 +28,7 @@ export const actions: Actions = {
 		}
 
 		try {
-			const auth = locals.auth ?? createAuth();
+			const auth = locals.auth ?? createAuth(url.origin);
 			await auth.api.signInEmail({
 				body: { email, password },
 				headers: request.headers
@@ -46,7 +46,7 @@ export const actions: Actions = {
 		redirect(302, '/');
 	},
 
-	signUp: async ({ locals, request }) => {
+	signUp: async ({ locals, request, url }) => {
 		const formData = await request.formData();
 		const name = String(formData.get('name') ?? '').trim();
 		const email = String(formData.get('email') ?? '').trim();
@@ -71,7 +71,7 @@ export const actions: Actions = {
 		}
 
 		try {
-			const auth = locals.auth ?? createAuth();
+			const auth = locals.auth ?? createAuth(url.origin);
 			await auth.api.signUpEmail({
 				body: { name, email, password },
 				headers: request.headers
@@ -92,7 +92,7 @@ export const actions: Actions = {
 		redirect(302, '/');
 	},
 
-	signInGithub: async ({ locals, request }) => {
+	signInGithub: async ({ locals, request, url }) => {
 		if (!isGithubAuthEnabled()) {
 			return fail(400, {
 				mode: 'signin' as const,
@@ -100,7 +100,7 @@ export const actions: Actions = {
 			});
 		}
 
-		const auth = locals.auth ?? createAuth();
+		const auth = locals.auth ?? createAuth(url.origin);
 		const result = await auth.api.signInSocial({
 			body: {
 				provider: 'github',

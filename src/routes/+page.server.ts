@@ -23,8 +23,8 @@ export const load: PageServerLoad = async ({ locals }) => {
 };
 
 export const actions: Actions = {
-	signOut: async ({ locals, request }) => {
-		const auth = locals.auth ?? createAuth();
+	signOut: async ({ locals, request, url }) => {
+		const auth = locals.auth ?? createAuth(url.origin);
 		await auth.api.signOut({
 			headers: request.headers
 		});

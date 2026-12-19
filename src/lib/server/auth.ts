@@ -16,13 +16,13 @@ export function isGithubAuthEnabled(): boolean {
 	return Boolean(GITHUB_CLIENT_ID && GITHUB_CLIENT_SECRET);
 }
 
-function getTrustedOrigins(): string[] {
-	const isLocalOrigin = !ORIGIN || /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/i.test(ORIGIN);
+function getTrustedOrigins(baseURL: string): string[] {
+	const isLocalOrigin = !baseURL || /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/i.test(baseURL);
 	return dev || isLocalOrigin
 		? Array.from(
-				new Set([ORIGIN, 'http://localhost:5173', 'http://localhost:4173'].filter(Boolean))
+				new Set([baseURL, 'http://localhost:5173', 'http://localhost:4173'].filter(Boolean))
 			)
-		: [ORIGIN];
+		: [baseURL];
 }
 
 // Web Crypto PBKDF2-SHA256 password hashing (native C++ on Cloudflare Workers: ~1-2ms CPU,
@@ -96,10 +96,17 @@ async function verifyPassword({ hash, password }: { hash: string; password: stri
 	return diff === 0;
 }
 
-export function createAuth(d1?: D1Database) {
+export function createAuth(requestOrigin?: string, d1?: D1Database) {
+	if (!BETTER_AUTH_SECRET) {
+		throw new Error(
+			'BETTER_AUTH_SECRET is not set. Set it via `pnpm exec wrangler secret put BETTER_AUTH_SECRET` (or in `.env` locally).'
+		);
+	}
+	const baseURL = ORIGIN || requestOrigin || 'http://localhost:5173';
+
 	return betterAuth({
-		baseURL: ORIGIN,
-		trustedOrigins: getTrustedOrigins(),
+		baseURL,
+		trustedOrigins: getTrustedOrigins(baseURL),
 		secret: BETTER_AUTH_SECRET,
 		database: drizzleAdapter(getDb(d1), { provider: 'sqlite', transaction: false }),
 		session: {
