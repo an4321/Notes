@@ -47,14 +47,14 @@
 	<button
 		type="button"
 		onclick={toggleTheme}
-		class="absolute top-[calc(1.25rem+env(safe-area-inset-top))] right-[calc(1.25rem+env(safe-area-inset-right))] inline-flex items-center gap-2 rounded-full border border-[var(--notes-border)] bg-[var(--notes-editor)] px-3.5 py-1.5 text-xs font-medium text-[var(--notes-text-secondary)] shadow-xs transition hover:text-[var(--notes-text)]"
+		class="absolute top-[calc(1.25rem+env(safe-area-inset-top))] right-[calc(1.25rem+env(safe-area-inset-right))] inline-flex items-center gap-2 rounded-full border border-[var(--notes-border)] bg-[var(--notes-editor)] px-3.5 py-2 text-[13px] font-medium text-[var(--notes-text-secondary)] shadow-xs transition hover:text-[var(--notes-text)]"
 		aria-label="Toggle color theme"
 	>
 		{#if isDark}
-			<SunIcon class="h-3.5 w-3.5" />
+			<SunIcon class="h-4 w-4" />
 			<span>Light</span>
 		{:else}
-			<MoonIcon class="h-3.5 w-3.5" />
+			<MoonIcon class="h-4 w-4" />
 			<span>Dark</span>
 		{/if}
 	</button>
@@ -81,8 +81,8 @@
 						<div class="h-[2px] w-3/5 rounded bg-black/15 dark:bg-white/25"></div>
 					</div>
 				</div>
-				<h1 class="text-xl font-semibold tracking-tight">Magpie Notes</h1>
-				<p class="mt-1 text-sm text-[var(--notes-text-secondary)]">
+				<h1 class="text-2xl font-semibold tracking-tight">Magpie Notes</h1>
+				<p class="mt-1 text-[15px] text-[var(--notes-text-secondary)]">
 					{mode === 'signin'
 						? 'Sign in to access your folders and Markdown notes'
 						: 'Create an account to start taking notes'}
@@ -91,7 +91,7 @@
 
 			<!-- Segmented Control -->
 			<div
-				class="mb-6 grid grid-cols-2 rounded-lg bg-[var(--notes-surface)] p-1 text-sm font-medium"
+				class="mb-6 grid grid-cols-2 rounded-lg bg-[var(--notes-surface)] p-1 text-[15px] font-medium"
 				role="tablist"
 			>
 				<button
@@ -143,7 +143,7 @@
 					<div>
 						<label
 							for="name"
-							class="mb-1.5 block text-xs font-medium text-[var(--notes-text-secondary)]"
+							class="mb-1.5 block text-[13px] font-medium text-[var(--notes-text-secondary)]"
 						>
 							Name
 						</label>
@@ -155,7 +155,7 @@
 							autocomplete="name"
 							value={form && 'name' in form ? (form.name ?? '') : ''}
 							placeholder="Alex Morgan"
-							class="w-full rounded-lg border border-[var(--notes-border)] bg-[var(--notes-surface)] px-3.5 py-2.5 text-base text-[var(--notes-text)] placeholder-[var(--notes-text-muted)] transition outline-none focus:border-[var(--notes-accent)] focus:ring-2 focus:ring-[var(--notes-accent)]/25 sm:text-sm"
+							class="w-full rounded-lg border border-[var(--notes-border)] bg-[var(--notes-surface)] px-3.5 py-2.5 text-base text-[var(--notes-text)] placeholder-[var(--notes-text-muted)] transition outline-none focus:border-[var(--notes-accent)] focus:ring-2 focus:ring-[var(--notes-accent)]/25"
 						/>
 					</div>
 				{/if}
@@ -163,7 +163,7 @@
 				<div>
 					<label
 						for="email"
-						class="mb-1.5 block text-xs font-medium text-[var(--notes-text-secondary)]"
+						class="mb-1.5 block text-[13px] font-medium text-[var(--notes-text-secondary)]"
 					>
 						Email
 					</label>
@@ -175,14 +175,14 @@
 						autocomplete="email"
 						value={form && 'email' in form ? (form.email ?? '') : ''}
 						placeholder="you@example.com"
-						class="w-full rounded-lg border border-[var(--notes-border)] bg-[var(--notes-surface)] px-3.5 py-2.5 text-base text-[var(--notes-text)] placeholder-[var(--notes-text-muted)] transition outline-none focus:border-[var(--notes-accent)] focus:ring-2 focus:ring-[var(--notes-accent)]/25 sm:text-sm"
+						class="w-full rounded-lg border border-[var(--notes-border)] bg-[var(--notes-surface)] px-3.5 py-2.5 text-base text-[var(--notes-text)] placeholder-[var(--notes-text-muted)] transition outline-none focus:border-[var(--notes-accent)] focus:ring-2 focus:ring-[var(--notes-accent)]/25"
 					/>
 				</div>
 
 				<div>
 					<label
 						for="password"
-						class="mb-1.5 block text-xs font-medium text-[var(--notes-text-secondary)]"
+						class="mb-1.5 block text-[13px] font-medium text-[var(--notes-text-secondary)]"
 					>
 						Password
 					</label>
@@ -194,14 +194,14 @@
 						minlength={mode === 'signup' ? 8 : undefined}
 						autocomplete={mode === 'signin' ? 'current-password' : 'new-password'}
 						placeholder={mode === 'signup' ? 'At least 8 characters' : 'Enter your password'}
-						class="w-full rounded-lg border border-[var(--notes-border)] bg-[var(--notes-surface)] px-3.5 py-2.5 text-base text-[var(--notes-text)] placeholder-[var(--notes-text-muted)] transition outline-none focus:border-[var(--notes-accent)] focus:ring-2 focus:ring-[var(--notes-accent)]/25 sm:text-sm"
+						class="w-full rounded-lg border border-[var(--notes-border)] bg-[var(--notes-surface)] px-3.5 py-2.5 text-base text-[var(--notes-text)] placeholder-[var(--notes-text-muted)] transition outline-none focus:border-[var(--notes-accent)] focus:ring-2 focus:ring-[var(--notes-accent)]/25"
 					/>
 				</div>
 
 				<button
 					type="submit"
 					disabled={submitting}
-					class="mt-2 w-full rounded-lg bg-[var(--notes-accent)] px-4 py-2.5 text-sm font-semibold text-white shadow-xs transition hover:bg-[var(--notes-accent-hover)] disabled:opacity-60 dark:text-[#1c1c1e]"
+					class="mt-2 w-full rounded-lg bg-[var(--notes-accent)] px-4 py-2.5 text-[15px] font-semibold text-white shadow-xs transition hover:bg-[var(--notes-accent-hover)] disabled:opacity-60 dark:text-[#1c1c1e]"
 				>
 					{#if submitting}
 						{mode === 'signin' ? 'Signing in…' : 'Creating account…'}
@@ -221,9 +221,9 @@
 				<form method="post" action="?/signInGithub" use:enhance>
 					<button
 						type="submit"
-						class="flex w-full items-center justify-center gap-2 rounded-lg border border-[var(--notes-border)] bg-[var(--notes-surface)] px-4 py-2.5 text-sm font-medium text-[var(--notes-text)] transition hover:bg-[var(--notes-hover)]"
+						class="flex w-full items-center justify-center gap-2 rounded-lg border border-[var(--notes-border)] bg-[var(--notes-surface)] px-4 py-2.5 text-[15px] font-medium text-[var(--notes-text)] transition hover:bg-[var(--notes-hover)]"
 					>
-						<GitHubIcon class="h-4 w-4" />
+						<GitHubIcon class="h-4.5 w-4.5" />
 						Continue with GitHub
 					</button>
 				</form>

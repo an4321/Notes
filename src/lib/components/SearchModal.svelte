@@ -172,8 +172,8 @@
 			class="relative z-10 flex w-full max-w-xl flex-col overflow-hidden rounded-2xl border border-[var(--notes-border)] bg-[var(--notes-editor)] shadow-2xl shadow-black/20 dark:shadow-black/60"
 		>
 			<!-- Search Input Row -->
-			<div class="flex items-center gap-2.5 border-b border-[var(--notes-border-subtle)] px-4 py-3">
-				<SearchIcon class="h-4 w-4 shrink-0 text-[var(--notes-text-muted)]" />
+			<div class="flex items-center gap-2.5 border-b border-[var(--notes-border-subtle)] px-4 py-3.5">
+				<SearchIcon class="h-4.5 w-4.5 shrink-0 text-[var(--notes-text-muted)]" />
 				<input
 					bind:this={inputEl}
 					type="text"
@@ -181,7 +181,7 @@
 					oninput={() => (activeIndex = 0)}
 					placeholder="Search notes by title, content, or folder…"
 					aria-label="Search notes"
-					class="min-w-0 flex-1 bg-transparent text-base text-[var(--notes-text)] placeholder-[var(--notes-text-muted)] outline-none sm:text-sm"
+					class="min-w-0 flex-1 bg-transparent text-base text-[var(--notes-text)] placeholder-[var(--notes-text-muted)] outline-none"
 				/>
 				{#if query}
 					<button
@@ -194,11 +194,11 @@
 						aria-label="Clear search"
 						class="rounded-md p-1 text-[var(--notes-text-muted)] transition hover:bg-[var(--notes-hover)] hover:text-[var(--notes-text)]"
 					>
-						<CloseIcon class="h-3.5 w-3.5" />
+						<CloseIcon class="h-4 w-4" />
 					</button>
 				{/if}
 				<kbd
-					class="hidden rounded-md border border-[var(--notes-border)] bg-[var(--notes-surface)] px-1.5 py-0.5 font-sans text-[10.5px] font-medium text-[var(--notes-text-muted)] sm:inline-block"
+					class="hidden rounded-md border border-[var(--notes-border)] bg-[var(--notes-surface)] px-1.5 py-0.5 font-sans text-[11px] font-medium text-[var(--notes-text-muted)] sm:inline-block"
 				>
 					ESC
 				</kbd>
@@ -207,14 +207,14 @@
 			<!-- Notes List -->
 			<div bind:this={listEl} class="max-h-[min(56vh,420px)] overflow-y-auto p-2" role="listbox">
 				<div
-					class="flex items-center justify-between px-2.5 pt-1 pb-1.5 text-[11px] font-semibold tracking-wider text-[var(--notes-text-muted)] uppercase"
+					class="flex items-center justify-between px-2.5 pt-1 pb-1.5 text-xs font-semibold tracking-wider text-[var(--notes-text-muted)] uppercase"
 				>
 					<span>{query.trim() ? 'Results' : 'Notes'}</span>
 					<span class="tabular-nums">{results.length}</span>
 				</div>
 
 				{#if results.length === 0}
-					<div class="px-4 py-10 text-center text-sm text-[var(--notes-text-muted)]">
+					<div class="px-4 py-10 text-center text-[15px] text-[var(--notes-text-muted)]">
 						No matching notes found
 					</div>
 				{:else}
@@ -236,16 +236,16 @@
 								<div class="flex items-center justify-between gap-2.5">
 									<div class="flex min-w-0 flex-1 items-center gap-2">
 										{#if item.note.isPinned}
-											<PinIcon class="h-3.5 w-3.5 shrink-0 text-[var(--notes-accent)]" solid={true} />
+											<PinIcon class="h-4 w-4 shrink-0 text-[var(--notes-accent)]" solid={true} />
 										{:else}
-											<FileTextIcon class="h-3.5 w-3.5 shrink-0 text-[var(--notes-text-muted)]" />
+											<FileTextIcon class="h-4 w-4 shrink-0 text-[var(--notes-text-muted)]" />
 										{/if}
-										<span class="truncate text-[13.5px] font-medium text-[var(--notes-text)]">
+										<span class="truncate text-[15px] font-medium text-[var(--notes-text)]">
 											{item.note.title.trim() || 'New Note'}
 										</span>
 										{#if isCurrent}
 											<span
-												class="shrink-0 rounded-full bg-[var(--notes-accent-soft)] px-1.5 py-0.5 text-[10px] font-medium text-[var(--notes-accent)]"
+												class="shrink-0 rounded-full bg-[var(--notes-accent-soft)] px-2 py-0.5 text-[11px] font-medium text-[var(--notes-accent)]"
 											>
 												Open
 											</span>
@@ -254,19 +254,19 @@
 
 									<!-- Clear Folder Badge -->
 									<span
-										class="inline-flex max-w-[45%] shrink-0 items-center gap-1.5 rounded-md border border-[var(--notes-border)] bg-[var(--notes-surface)]/90 px-2 py-0.5 text-[11px] font-medium text-[var(--notes-text-secondary)]"
+										class="inline-flex max-w-[45%] shrink-0 items-center gap-1.5 rounded-md border border-[var(--notes-border)] bg-[var(--notes-surface)]/90 px-2 py-0.5 text-xs font-medium text-[var(--notes-text-secondary)]"
 										title={item.folderPath}
 									>
-										<FolderIcon class="h-3 w-3 shrink-0 text-[var(--notes-accent)]" strokeWidth={2} />
+										<FolderIcon class="h-3.5 w-3.5 shrink-0 text-[var(--notes-accent)]" strokeWidth={2} />
 										<span class="truncate">{item.folderPath}</span>
 									</span>
 								</div>
 
-								<div class="flex items-center justify-between gap-3 pl-5.5">
-									<span class="min-w-0 flex-1 truncate text-xs text-[var(--notes-text-muted)]">
+								<div class="flex items-center justify-between gap-3 pl-6">
+									<span class="min-w-0 flex-1 truncate text-[13px] text-[var(--notes-text-muted)]">
 										{item.snippet || 'No additional text'}
 									</span>
-									<span class="shrink-0 text-[11px] tabular-nums text-[var(--notes-text-muted)]">
+									<span class="shrink-0 text-xs tabular-nums text-[var(--notes-text-muted)]">
 										{formatShortDate(item.note.updatedAt)}
 									</span>
 								</div>
@@ -278,7 +278,7 @@
 
 			<!-- Minimal Footer Hints -->
 			<div
-				class="hidden items-center justify-between border-t border-[var(--notes-border-subtle)] bg-[var(--notes-surface)]/50 px-4 py-2 text-[11px] text-[var(--notes-text-muted)] sm:flex"
+				class="hidden items-center justify-between border-t border-[var(--notes-border-subtle)] bg-[var(--notes-surface)]/50 px-4 py-2 text-xs text-[var(--notes-text-muted)] sm:flex"
 			>
 				<div class="flex items-center gap-3">
 					<span><kbd class="font-sans font-medium text-[var(--notes-text-secondary)]">↑↓</kbd> Navigate</span>

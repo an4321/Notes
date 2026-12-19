@@ -624,9 +624,9 @@
 					<div class="h-[2px] w-3/4 rounded-full bg-black/15 dark:bg-white/20"></div>
 				</div>
 			</div>
-			<div class="flex items-center gap-2 text-xs font-medium text-[var(--notes-text-muted)]">
+			<div class="flex items-center gap-2 text-sm font-medium text-[var(--notes-text-muted)]">
 				<span
-					class="h-3 w-3 animate-spin rounded-full border-2 border-[var(--notes-border)] border-t-[var(--notes-accent)]"
+					class="h-3.5 w-3.5 animate-spin rounded-full border-2 border-[var(--notes-border)] border-t-[var(--notes-accent)]"
 					aria-hidden="true"
 				></span>
 				<span>Loading notes…</span>
@@ -829,10 +829,10 @@
 			transition:scale={{ start: 0.95, duration: 180, easing: cubicOut }}
 			class="w-full max-w-sm rounded-2xl border border-[var(--notes-border)] bg-[var(--notes-editor)] p-5 shadow-2xl"
 		>
-			<h3 id="confirm-dialog-title" class="text-base font-semibold text-[var(--notes-text)]">
+			<h3 id="confirm-dialog-title" class="text-lg font-semibold text-[var(--notes-text)]">
 				{confirmModal.title}
 			</h3>
-			<p class="mt-2 text-sm leading-relaxed text-[var(--notes-text-secondary)]">
+			<p class="mt-2 text-[15px] leading-relaxed text-[var(--notes-text-secondary)]">
 				{confirmModal.description}
 			</p>
 			<div class="mt-5 flex justify-end gap-2">
@@ -840,7 +840,7 @@
 					type="button"
 					disabled={confirmBusy}
 					onclick={() => (confirmModal = null)}
-					class="rounded-lg border border-[var(--notes-border)] bg-[var(--notes-surface)] px-3.5 py-1.5 text-xs font-medium text-[var(--notes-text)] transition hover:bg-[var(--notes-hover)]"
+					class="rounded-lg border border-[var(--notes-border)] bg-[var(--notes-surface)] px-4 py-2 text-sm font-medium text-[var(--notes-text)] transition hover:bg-[var(--notes-hover)]"
 				>
 					Cancel
 				</button>
@@ -857,7 +857,7 @@
 							confirmBusy = false;
 						}
 					}}
-					class="rounded-lg px-3.5 py-1.5 text-xs font-semibold text-white transition disabled:opacity-50 {confirmModal.destructive
+					class="rounded-lg px-4 py-2 text-sm font-semibold text-white transition disabled:opacity-50 {confirmModal.destructive
 						? 'bg-red-600 hover:bg-red-700'
 						: 'bg-[var(--notes-accent)] hover:bg-[var(--notes-accent-hover)] dark:text-[#1c1c1e]'}"
 				>
@@ -874,11 +874,11 @@
 		transition:fly={{ y: 8, duration: 160, easing: cubicOut }}
 		role="status"
 		aria-live="polite"
-		class="fixed right-4 bottom-[calc(var(--mobile-bar-bottom)+3.75rem)] z-[60] flex max-w-[min(90vw,22rem)] items-center gap-2.5 rounded-full border border-[var(--notes-border)] bg-[var(--notes-toolbar)] px-3.5 py-1.5 text-xs font-medium text-[var(--notes-text)] shadow-md shadow-black/10 backdrop-blur-xl md:right-5 dark:shadow-black/45 {editorMode ===
+		class="fixed right-4 bottom-[calc(var(--mobile-bar-bottom)+4rem)] z-[60] flex max-w-[min(90vw,22rem)] items-center gap-2.5 rounded-full border border-[var(--notes-border)] bg-[var(--notes-toolbar)] px-4 py-2 text-[13px] font-medium text-[var(--notes-text)] shadow-md shadow-black/10 backdrop-blur-xl md:right-5 dark:shadow-black/45 {editorMode ===
 			'edit' &&
 		selectedNote &&
 		!selectedNote.deletedAt
-			? 'md:bottom-[5.5rem]'
+			? 'md:bottom-[5.75rem]'
 			: 'md:bottom-5'}"
 	>
 		<span class="truncate">{toast.message}</span>

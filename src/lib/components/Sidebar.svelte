@@ -183,66 +183,66 @@
 	aria-label="Workspace sidebar"
 >
 	<!-- Top Brand Header + Quick Create Actions -->
-	<div class="flex h-13 shrink-0 items-center justify-between gap-2 px-3.5">
+	<div class="flex h-14 shrink-0 items-center justify-between gap-2 px-4 md:px-3.5">
 		<div class="flex items-center gap-2.5">
 			<div
-				class="flex h-6 w-6 flex-col overflow-hidden rounded-md border border-black/10 bg-white shadow-2xs dark:border-white/10 dark:bg-[#2a2a2e]"
+				class="flex h-7 w-7 flex-col overflow-hidden rounded-lg border border-black/10 bg-white shadow-2xs dark:border-white/10 dark:bg-[#2a2a2e]"
 			>
-				<div class="h-2 w-full bg-gradient-to-b from-[#facc15] to-[#eab308]"></div>
+				<div class="h-2.5 w-full bg-gradient-to-b from-[#facc15] to-[#eab308]"></div>
 				<div class="flex flex-1 flex-col justify-center gap-0.5 px-1">
 					<div class="h-[1.5px] w-full rounded bg-black/20 dark:bg-white/30"></div>
 					<div class="h-[1.5px] w-2/3 rounded bg-black/20 dark:bg-white/30"></div>
 				</div>
 			</div>
-			<span class="text-sm font-semibold tracking-tight text-[var(--notes-text)]">Magpie</span>
+			<span class="text-lg font-semibold tracking-tight text-[var(--notes-text)] md:text-base">Magpie</span>
 		</div>
 
-		<div class="flex items-center gap-0.5">
+		<div class="flex items-center gap-1 md:gap-0.5">
 			<button
 				type="button"
 				onclick={() => openCreateFolder(null)}
 				title="New Folder"
 				aria-label="New Folder"
-				class="rounded-lg p-1.5 text-[var(--notes-text-secondary)] transition hover:bg-[var(--notes-hover)] hover:text-[var(--notes-text)]"
+				class="rounded-lg p-2 text-[var(--notes-text-secondary)] transition hover:bg-[var(--notes-hover)] hover:text-[var(--notes-text)] md:p-1.5"
 			>
-				<FolderPlusIcon class="h-4 w-4" />
+				<FolderPlusIcon class="h-5 w-5 md:h-4.5 md:w-4.5" />
 			</button>
 			<button
 				type="button"
 				onclick={() => onCreateNote(activeFolderId)}
 				title="New Note"
 				aria-label="Create new note"
-				class="rounded-lg p-1.5 text-[var(--notes-accent)] transition hover:bg-[var(--notes-hover)]"
+				class="rounded-lg p-2 text-[var(--notes-accent)] transition hover:bg-[var(--notes-hover)] md:p-1.5"
 			>
-				<ComposeIcon class="h-4 w-4" />
+				<ComposeIcon class="h-5 w-5 md:h-4.5 md:w-4.5" />
 			</button>
 			{#if onClose}
-				<div class="mx-1 h-4 w-px bg-[var(--notes-border)]" aria-hidden="true"></div>
+				<div class="mx-1 h-5 w-px bg-[var(--notes-border)] md:h-4" aria-hidden="true"></div>
 				<button
 					type="button"
 					onclick={onClose}
 					title="Close"
 					aria-label="Close folders menu"
-					class="rounded-lg p-1.5 text-[var(--notes-text-secondary)] transition hover:bg-[var(--notes-hover)] hover:text-[var(--notes-text)]"
+					class="rounded-lg p-2 text-[var(--notes-text-secondary)] transition hover:bg-[var(--notes-hover)] hover:text-[var(--notes-text)] md:p-1.5"
 				>
-					<CloseIcon class="h-4.5 w-4.5" />
+					<CloseIcon class="h-5.5 w-5.5 md:h-5 md:w-5" />
 				</button>
 			{/if}
 		</div>
 	</div>
 
 	<!-- Search Trigger Button (opens centered Cmd+K modal) -->
-	<div class="shrink-0 px-3 pb-2.5">
+	<div class="shrink-0 px-4 pb-3 md:px-3 md:pb-2.5">
 		<button
 			type="button"
 			onclick={onOpenSearch}
 			aria-label="Search notes"
-			class="flex w-full items-center gap-2 rounded-lg border border-transparent bg-black/[0.045] px-2.5 py-2 text-left text-[15px] text-[var(--notes-text-muted)] transition hover:bg-black/[0.07] hover:text-[var(--notes-text-secondary)] md:py-1.5 md:text-[13px] dark:bg-white/[0.06] dark:hover:bg-white/[0.09]"
+			class="flex w-full items-center gap-2.5 rounded-xl border border-transparent bg-black/[0.045] px-3.5 py-2.5 text-left text-base text-[var(--notes-text-muted)] transition hover:bg-black/[0.07] hover:text-[var(--notes-text-secondary)] md:gap-2 md:rounded-lg md:px-3 md:py-2 md:text-sm dark:bg-white/[0.06] dark:hover:bg-white/[0.09]"
 		>
-			<SearchIcon class="h-3.5 w-3.5 shrink-0" />
+			<SearchIcon class="h-4.5 w-4.5 shrink-0 md:h-4 md:w-4" />
 			<span class="min-w-0 flex-1 truncate">Search notes</span>
 			<kbd
-				class="rounded border border-[var(--notes-border)] bg-[var(--notes-editor)]/70 px-1.5 py-0.5 font-sans text-[10px] font-medium text-[var(--notes-text-muted)]"
+				class="hidden rounded border border-[var(--notes-border)] bg-[var(--notes-editor)]/70 px-1.5 py-0.5 font-sans text-[11px] font-medium text-[var(--notes-text-muted)] md:inline-block"
 			>
 				⌘K
 			</kbd>
@@ -250,15 +250,15 @@
 	</div>
 
 	<!-- Scrollable Content: Folders-with-Notes + Recently Deleted -->
-	<div class="flex-1 overflow-y-auto px-2 pb-4">
+	<div class="flex-1 overflow-y-auto px-3 pb-4 md:px-2.5">
 		<!-- Inline New Folder Form -->
 		{#if creatingFolder}
 				<form
 					transition:slide={{ duration: 160, easing: cubicOut }}
 					onsubmit={submitNewFolder}
-					class="mx-1 mb-2.5 rounded-lg border border-[var(--notes-border)] bg-[var(--notes-editor)] p-2 shadow-xs"
+					class="mx-1 mb-3 rounded-xl border border-[var(--notes-border)] bg-[var(--notes-editor)] p-2.5 shadow-xs md:mb-2.5 md:rounded-lg"
 				>
-					<div class="mb-1.5 flex items-center justify-between text-[11px] text-[var(--notes-text-muted)]">
+					<div class="mb-1.5 flex items-center justify-between text-xs text-[var(--notes-text-muted)]">
 						<span class="truncate">
 							{parentFolderName ? `Subfolder in "${parentFolderName}"` : 'New Folder'}
 						</span>
@@ -279,12 +279,12 @@
 								if (e.key === 'Escape') creatingFolder = false;
 							}}
 							placeholder="Folder name"
-							class="min-w-0 flex-1 rounded-md border border-[var(--notes-border)] bg-[var(--notes-surface)] px-2 py-1 text-base text-[var(--notes-text)] outline-none focus:border-[var(--notes-accent)] md:text-xs"
+							class="min-w-0 flex-1 rounded-md border border-[var(--notes-border)] bg-[var(--notes-surface)] px-2.5 py-1.5 text-base text-[var(--notes-text)] outline-none focus:border-[var(--notes-accent)] md:text-sm"
 						/>
 						<button
 							type="submit"
 							disabled={creatingBusy || !newFolderName.trim()}
-							class="rounded-md bg-[var(--notes-accent)] px-2.5 py-1 text-xs font-medium text-white transition hover:bg-[var(--notes-accent-hover)] disabled:opacity-50 dark:text-[#1c1c1e]"
+							class="rounded-md bg-[var(--notes-accent)] px-3.5 py-1.5 text-sm font-medium text-white transition hover:bg-[var(--notes-accent-hover)] disabled:opacity-50 md:px-3 md:text-xs dark:text-[#1c1c1e]"
 						>
 							Add
 						</button>
@@ -293,18 +293,18 @@
 			{/if}
 
 			<!-- Folders Tree with Notes Inside -->
-			<div class="mb-1 flex items-center justify-between px-2.5">
+			<div class="mb-1.5 flex items-center justify-between px-2.5">
 				<span
-					class="text-[11px] font-semibold tracking-wider text-[var(--notes-text-muted)] uppercase"
+					class="text-xs font-semibold tracking-wider text-[var(--notes-text-muted)] uppercase"
 				>
 					Folders
 				</span>
-				<span class="text-[11px] tabular-nums text-[var(--notes-text-muted)]">
+				<span class="text-xs tabular-nums text-[var(--notes-text-muted)]">
 					{activeNotes.length} {activeNotes.length === 1 ? 'note' : 'notes'}
 				</span>
 			</div>
 
-			<div class="space-y-0.5" role="tree" aria-label="Folders">
+			<div class="space-y-1 md:space-y-0.5" role="tree" aria-label="Folders">
 				{#each rootFolders as folder (folder.id)}
 					<FolderTreeItem
 						{folder}
@@ -328,22 +328,22 @@
 
 			<!-- Collapsible Recently Deleted Section -->
 			<div class="mt-4 border-t border-[var(--notes-border-subtle)] pt-3">
-				<div class="flex items-center justify-between gap-1 rounded-lg px-1.5 py-1 hover:bg-[var(--notes-hover)]">
+				<div class="flex items-center justify-between gap-1 rounded-xl px-2 py-2 hover:bg-[var(--notes-hover)] md:rounded-lg md:px-2 md:py-1.5">
 					<button
 						type="button"
 						onclick={() => (trashExpanded = !trashExpanded)}
-						class="flex min-w-0 flex-1 items-center gap-1.5 text-left text-[15px] font-medium text-[var(--notes-text)] md:text-[13px]"
+						class="flex min-w-0 flex-1 items-center gap-2.5 text-left text-base font-medium text-[var(--notes-text)] md:gap-2 md:text-[14.5px]"
 						aria-expanded={trashExpanded}
 					>
 						<ChevronRightIcon
-							class="h-3 w-3 shrink-0 text-[var(--notes-text-muted)] transition-transform duration-150 {trashExpanded
+							class="h-4 w-4 shrink-0 text-[var(--notes-text-muted)] transition-transform duration-150 md:h-3.5 md:w-3.5 {trashExpanded
 								? 'rotate-90'
 								: ''}"
 						/>
-						<TrashIcon class="h-4 w-4 shrink-0 text-[var(--notes-accent)]" strokeWidth={1.8} />
+						<TrashIcon class="h-5 w-5 shrink-0 text-[var(--notes-accent)] md:h-4.5 md:w-4.5" strokeWidth={1.8} />
 						<span class="flex-1 truncate">Recently Deleted</span>
 						{#if trashedNotes.length > 0}
-							<span class="text-xs tabular-nums text-[var(--notes-text-muted)]">
+							<span class="text-sm tabular-nums text-[var(--notes-text-muted)] md:text-xs">
 								{trashedNotes.length}
 							</span>
 						{/if}
@@ -353,7 +353,7 @@
 						<button
 							type="button"
 							onclick={onEmptyTrash}
-							class="shrink-0 rounded px-1.5 py-0.5 text-[11px] font-medium text-[var(--notes-danger)] hover:bg-red-500/10"
+							class="shrink-0 rounded px-2 py-1 text-xs font-medium text-[var(--notes-danger)] hover:bg-red-500/10"
 						>
 							Empty
 						</button>
@@ -363,17 +363,17 @@
 				{#if trashExpanded}
 					<div
 						transition:slide={{ duration: 180, easing: cubicOut }}
-						class="mt-1 ml-3.5 space-y-0.5 border-l border-black/[0.11] pl-2 dark:border-white/[0.13]"
+						class="mt-1 ml-4 space-y-1 border-l border-black/[0.11] pl-2.5 md:space-y-0.5 dark:border-white/[0.13]"
 					>
 						{#if trashedNotes.length === 0}
-							<div class="px-2 py-1.5 text-[12px] italic text-[var(--notes-text-muted)]">
+							<div class="px-2.5 py-2 text-sm italic text-[var(--notes-text-muted)] md:text-[13px]">
 								No deleted notes
 							</div>
 						{:else}
 							{#each trashedNotes as item (item.id)}
 								{@const isSelected = selectedNoteId === item.id}
 								<div
-									class="group relative flex items-center gap-1.5 rounded-lg px-2 py-1.5 transition-colors {isSelected
+									class="group relative flex items-center gap-1.5 rounded-xl px-2.5 py-2 transition-colors md:rounded-lg md:py-1.5 {isSelected
 										? 'bg-[var(--notes-accent-selected)]'
 										: 'hover:bg-[var(--notes-hover)]'}"
 								>
@@ -382,10 +382,10 @@
 										onclick={() => onSelectNote(item.id)}
 										class="min-w-0 flex-1 text-left"
 									>
-										<div class="truncate text-[13px] text-[var(--notes-text)]">
+										<div class="truncate text-base text-[var(--notes-text)] md:text-sm">
 											{item.title.trim() || 'Untitled Note'}
 										</div>
-										<div class="text-[10.5px] text-[var(--notes-text-muted)]">
+										<div class="text-xs text-[var(--notes-text-muted)]">
 											{item.deletedAt ? daysRemainingInTrash(item.deletedAt) : 30}d left
 										</div>
 									</button>
@@ -400,9 +400,9 @@
 											}}
 											title="Recover note"
 											aria-label="Recover note"
-											class="rounded p-1 text-[var(--notes-accent)] hover:bg-black/10 dark:hover:bg-white/10"
+											class="rounded p-1.5 text-[var(--notes-accent)] hover:bg-black/10 md:p-1 dark:hover:bg-white/10"
 										>
-											<RestoreIcon class="h-3.5 w-3.5" />
+											<RestoreIcon class="h-4.5 w-4.5 md:h-4 md:w-4" />
 										</button>
 										<button
 											type="button"
@@ -412,9 +412,9 @@
 											}}
 											title="Delete permanently"
 											aria-label="Delete permanently"
-											class="rounded p-1 text-[var(--notes-text-secondary)] hover:bg-red-500/15 hover:text-[var(--notes-danger)]"
+											class="rounded p-1.5 text-[var(--notes-text-secondary)] hover:bg-red-500/15 hover:text-[var(--notes-danger)] md:p-1"
 										>
-											<TrashIcon class="h-3.5 w-3.5" strokeWidth={2} />
+											<TrashIcon class="h-4.5 w-4.5 md:h-4 md:w-4" strokeWidth={2} />
 										</button>
 									</div>
 								</div>
@@ -426,20 +426,20 @@
 	</div>
 
 	<!-- Compact User Section: Shows ONLY user info; click toggles theme selector & logout -->
-	<div bind:this={userSectionEl} class="relative shrink-0 border-t border-[var(--notes-border)] p-2.5">
+	<div bind:this={userSectionEl} class="relative shrink-0 border-t border-[var(--notes-border)] p-3 md:p-2.5">
 		{#if userMenuOpen}
 			<div
 				transition:fly={{ y: 8, duration: 170, easing: cubicOut }}
-				class="absolute right-2.5 bottom-full left-2.5 z-30 mb-2 rounded-xl border border-[var(--notes-border)] bg-[var(--notes-editor)] p-2.5 shadow-xl shadow-black/10 dark:shadow-black/40"
+				class="absolute right-3 bottom-full left-3 z-30 mb-2 rounded-2xl border border-[var(--notes-border)] bg-[var(--notes-editor)] p-3 shadow-xl shadow-black/10 md:right-2.5 md:left-2.5 md:rounded-xl md:p-2.5 dark:shadow-black/40"
 				role="menu"
 				aria-label="Account and appearance"
 			>
 				<div class="mb-2">
-					<div class="mb-1.5 px-1 text-[11px] font-medium text-[var(--notes-text-muted)]">
+					<div class="mb-1.5 px-1 text-xs font-medium text-[var(--notes-text-muted)]">
 						Appearance
 					</div>
 					<div
-						class="grid grid-cols-3 rounded-lg bg-[var(--notes-surface)] p-0.5 text-[11.5px] font-medium"
+						class="grid grid-cols-3 rounded-lg bg-[var(--notes-surface)] p-0.5 text-sm font-medium md:text-xs"
 						role="group"
 						aria-label="Color theme"
 					>
@@ -447,7 +447,7 @@
 							<button
 								type="button"
 								onclick={() => onChangeTheme(value as ThemePreference)}
-								class="rounded-md py-1 transition {themePreference === value
+								class="rounded-md py-1.5 transition {themePreference === value
 									? 'bg-[var(--notes-editor)] text-[var(--notes-text)] shadow-2xs'
 									: 'text-[var(--notes-text-secondary)] hover:text-[var(--notes-text)]'}"
 							>
@@ -465,20 +465,20 @@
 					role="switch"
 					aria-checked={vimEnabled}
 					onclick={onToggleVim}
-					class="flex w-full items-center justify-between gap-2 rounded-lg px-2 py-1.5 text-left text-xs font-medium text-[var(--notes-text)] transition hover:bg-[var(--notes-hover)]"
+					class="flex w-full items-center justify-between gap-2 rounded-lg px-2.5 py-2.5 text-left text-sm font-medium text-[var(--notes-text)] transition hover:bg-[var(--notes-hover)] md:px-2 md:py-2 md:text-[13px]"
 				>
 					<span class="flex items-center gap-2">
-						<span class="font-mono text-[11px] font-bold text-[var(--notes-accent)]">VIM</span>
+						<span class="font-mono text-xs font-bold text-[var(--notes-accent)]">VIM</span>
 						<span>Vim Mode</span>
 					</span>
 					<span
-						class="relative inline-flex h-4.5 w-8 shrink-0 items-center rounded-full transition-colors {vimEnabled
+						class="relative inline-flex h-5 w-9 shrink-0 items-center rounded-full transition-colors {vimEnabled
 							? 'bg-[var(--notes-accent)]'
 							: 'bg-black/15 dark:bg-white/20'}"
 					>
 						<span
-							class="inline-block h-3.5 w-3.5 rounded-full bg-white shadow-xs transition-transform {vimEnabled
-								? 'translate-x-4'
+							class="inline-block h-4 w-4 rounded-full bg-white shadow-xs transition-transform {vimEnabled
+								? 'translate-x-4.5'
 								: 'translate-x-0.5'}"
 						></span>
 					</span>
@@ -489,9 +489,9 @@
 				<form method="post" action="?/signOut" use:enhance>
 					<button
 						type="submit"
-						class="flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-left text-xs font-medium text-[var(--notes-danger)] transition hover:bg-red-500/10"
+						class="flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2.5 text-left text-sm font-medium text-[var(--notes-danger)] transition hover:bg-red-500/10 md:px-2 md:py-2 md:text-[13px]"
 					>
-						<SignOutIcon class="h-3.5 w-3.5" />
+						<SignOutIcon class="h-4.5 w-4.5 md:h-4 md:w-4" />
 						<span>Sign out</span>
 					</button>
 				</form>
@@ -503,19 +503,19 @@
 			onclick={() => (userMenuOpen = !userMenuOpen)}
 			aria-expanded={userMenuOpen}
 			aria-haspopup="menu"
-			class="flex w-full items-center gap-2.5 rounded-lg p-1.5 text-left transition hover:bg-[var(--notes-hover)]"
+			class="flex w-full items-center gap-3 rounded-xl p-2 text-left transition hover:bg-[var(--notes-hover)] md:gap-2.5 md:rounded-lg md:p-1.5"
 		>
 			<div
-				class="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-[var(--notes-accent)] text-[11px] font-semibold text-white dark:text-[#1c1c1e]"
+				class="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[var(--notes-accent)] text-xs font-semibold text-white md:h-8 md:w-8 dark:text-[#1c1c1e]"
 			>
 				{userInitials}
 			</div>
 			<div class="min-w-0 flex-1">
-				<div class="truncate text-xs font-medium text-[var(--notes-text)]">{user.name}</div>
-				<div class="truncate text-[11px] text-[var(--notes-text-muted)]">{user.email}</div>
+				<div class="truncate text-[15px] font-medium text-[var(--notes-text)] md:text-[13.5px]">{user.name}</div>
+				<div class="truncate text-xs text-[var(--notes-text-muted)]">{user.email}</div>
 			</div>
 			<ChevronUpIcon
-				class="h-3.5 w-3.5 shrink-0 text-[var(--notes-text-muted)] transition-transform duration-150 {userMenuOpen
+				class="h-4.5 w-4.5 shrink-0 text-[var(--notes-text-muted)] transition-transform duration-150 md:h-4 md:w-4 {userMenuOpen
 					? 'rotate-180'
 					: ''}"
 			/>

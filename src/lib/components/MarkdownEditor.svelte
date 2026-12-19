@@ -479,7 +479,7 @@
 
 	<!-- Desktop / iPad Top Toolbar (safe-area aware) -->
 	<header
-		class="hidden h-[calc(3.25rem+env(safe-area-inset-top))] shrink-0 items-center justify-between gap-2 border-b border-[var(--notes-border)] bg-[var(--notes-toolbar)] pt-[env(safe-area-inset-top)] pr-[calc(0.75rem+env(safe-area-inset-right))] pl-3 backdrop-blur-md md:flex"
+		class="hidden h-[calc(3.5rem+env(safe-area-inset-top))] shrink-0 items-center justify-between gap-2 border-b border-[var(--notes-border)] bg-[var(--notes-toolbar)] pt-[env(safe-area-inset-top)] pr-[calc(0.75rem+env(safe-area-inset-right))] pl-3 backdrop-blur-md md:flex"
 	>
 		<!-- Left toolbar controls -->
 		<div class="flex items-center gap-1">
@@ -488,17 +488,17 @@
 				onclick={onToggleSidebar}
 				title={sidebarOpen ? 'Hide sidebar (⌘\\)' : 'Show sidebar (⌘\\)'}
 				aria-label={sidebarOpen ? 'Hide sidebar' : 'Show sidebar'}
-				class="inline-flex rounded-lg p-1.5 text-[var(--notes-text-secondary)] transition hover:bg-[var(--notes-hover)] hover:text-[var(--notes-text)]"
+				class="inline-flex rounded-lg p-2 text-[var(--notes-text-secondary)] transition hover:bg-[var(--notes-hover)] hover:text-[var(--notes-text)]"
 			>
-				<SidebarToggleIcon class="h-4 w-4" />
+				<SidebarToggleIcon class="h-4.5 w-4.5" />
 			</button>
 
 			{#if note && !isTrashed}
 				<div
-					class="flex max-w-[200px] items-center gap-1.5 rounded-lg px-2 py-1 text-xs font-medium text-[var(--notes-text-secondary)] select-none"
+					class="flex max-w-[220px] items-center gap-2 rounded-lg px-2 py-1 text-[13.5px] font-medium text-[var(--notes-text-secondary)] select-none"
 					title={`Folder: ${currentFolderName}`}
 				>
-					<FolderIcon class="h-3.5 w-3.5 shrink-0 text-[var(--notes-accent)]" strokeWidth={1.9} />
+					<FolderIcon class="h-4 w-4 shrink-0 text-[var(--notes-accent)]" strokeWidth={1.9} />
 					<span class="truncate">{currentFolderName}</span>
 				</div>
 			{/if}
@@ -512,9 +512,9 @@
 					onclick={() => (moveModalOpen = true)}
 					title="Move to folder"
 					aria-label="Move note to folder"
-					class="rounded-lg p-1.5 text-[var(--notes-text-secondary)] transition hover:bg-[var(--notes-hover)] hover:text-[var(--notes-text)]"
+					class="rounded-lg p-2 text-[var(--notes-text-secondary)] transition hover:bg-[var(--notes-hover)] hover:text-[var(--notes-text)]"
 				>
-					<FolderMoveIcon class="h-4 w-4" />
+					<FolderMoveIcon class="h-4.5 w-4.5" />
 				</button>
 
 				<button
@@ -522,11 +522,11 @@
 					onclick={onTogglePin}
 					title={note.isPinned ? 'Unpin note' : 'Pin note'}
 					aria-label={note.isPinned ? 'Unpin note' : 'Pin note'}
-					class="rounded-lg p-1.5 transition hover:bg-[var(--notes-hover)] {note.isPinned
+					class="rounded-lg p-2 transition hover:bg-[var(--notes-hover)] {note.isPinned
 						? 'text-[var(--notes-accent)]'
 						: 'text-[var(--notes-text-secondary)] hover:text-[var(--notes-text)]'}"
 				>
-					<PinIcon class="h-4 w-4" filled={note.isPinned} />
+					<PinIcon class="h-4.5 w-4.5" filled={note.isPinned} />
 				</button>
 
 				<button
@@ -534,9 +534,9 @@
 					onclick={shareOrExportNote}
 					title="Share / Export Markdown (.md)"
 					aria-label="Share or export note"
-					class="rounded-lg p-1.5 text-[var(--notes-text-secondary)] transition hover:bg-[var(--notes-hover)] hover:text-[var(--notes-text)]"
+					class="rounded-lg p-2 text-[var(--notes-text-secondary)] transition hover:bg-[var(--notes-hover)] hover:text-[var(--notes-text)]"
 				>
-					<ShareIcon class="h-4 w-4" />
+					<ShareIcon class="h-4.5 w-4.5" />
 				</button>
 
 				<button
@@ -544,24 +544,24 @@
 					onclick={onDelete}
 					title="Move to Recently Deleted"
 					aria-label="Delete note"
-					class="rounded-lg p-1.5 text-[var(--notes-text-secondary)] transition hover:bg-red-500/10 hover:text-[var(--notes-danger)]"
+					class="rounded-lg p-2 text-[var(--notes-text-secondary)] transition hover:bg-red-500/10 hover:text-[var(--notes-danger)]"
 				>
-					<TrashIcon class="h-4 w-4" strokeWidth={1.8} />
+					<TrashIcon class="h-4.5 w-4.5" strokeWidth={1.8} />
 				</button>
 			{/if}
 
 			<!-- Apple Notes Checkmark (Done -> View Mode) / Edit Toggle -->
 			{#if note && !isTrashed}
-				<div class="mx-1 h-4 w-px bg-[var(--notes-border)]" aria-hidden="true"></div>
+				<div class="mx-1 h-4.5 w-px bg-[var(--notes-border)]" aria-hidden="true"></div>
 				{#if isViewMode}
 					<button
 						type="button"
 						onclick={() => onModeChange('edit')}
 						title="Edit note"
 						aria-label="Edit note"
-						class="inline-flex h-7 items-center gap-1.5 rounded-full border border-[var(--notes-border)] bg-[var(--notes-surface)] px-2.5 text-xs font-medium text-[var(--notes-text)] transition hover:border-[var(--notes-accent)] hover:text-[var(--notes-accent)]"
+						class="inline-flex h-8 items-center gap-1.5 rounded-full border border-[var(--notes-border)] bg-[var(--notes-surface)] px-3 text-[13px] font-medium text-[var(--notes-text)] transition hover:border-[var(--notes-accent)] hover:text-[var(--notes-accent)]"
 					>
-						<PencilIcon class="h-3.5 w-3.5" />
+						<PencilIcon class="h-4 w-4" />
 						<span>Edit</span>
 					</button>
 				{:else}
@@ -570,9 +570,9 @@
 						onclick={() => onModeChange('view')}
 						title="Done — Open view mode"
 						aria-label="Done editing (open view mode)"
-						class="inline-flex h-7 w-7 items-center justify-center rounded-full bg-[var(--notes-accent)] text-white shadow-xs transition hover:bg-[var(--notes-accent-hover)] dark:text-[#1c1c1e]"
+						class="inline-flex h-8 w-8 items-center justify-center rounded-full bg-[var(--notes-accent)] text-white shadow-xs transition hover:bg-[var(--notes-accent-hover)] dark:text-[#1c1c1e]"
 					>
-						<CheckIcon class="h-4 w-4" strokeWidth={2.6} />
+						<CheckIcon class="h-4.5 w-4.5" strokeWidth={2.6} />
 					</button>
 				{/if}
 			{/if}
@@ -647,7 +647,7 @@
 			<div class="mx-auto flex min-h-full max-w-3xl flex-col">
 				<!-- Centered Apple Notes Metadata -->
 				<div
-					class="mb-4 flex flex-wrap items-center justify-center gap-2 text-[11.5px] text-[var(--notes-text-muted)]"
+					class="mb-4 flex flex-wrap items-center justify-center gap-2 text-xs text-[var(--notes-text-muted)] md:text-[13px]"
 				>
 					<span>{formatFullDate(note.updatedAt)}</span>
 					<span>·</span>
@@ -671,7 +671,7 @@
 					<!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
 					<h1
 						onclick={enterEditAtTitle}
-						class="mb-5 cursor-text text-2xl leading-tight font-bold tracking-tight text-[var(--notes-text)] md:text-[1.75rem]"
+						class="mb-5 cursor-text text-[1.65rem] leading-tight font-bold tracking-tight text-[var(--notes-text)] md:text-[1.95rem]"
 					>
 						{note.title.trim() || 'Untitled Note'}
 					</h1>
@@ -689,7 +689,7 @@
 						}}
 						placeholder="Title"
 						aria-label="Note title"
-						class="mb-5 w-full border-0 bg-transparent p-0 text-2xl leading-tight font-bold tracking-tight text-[var(--notes-text)] placeholder-[var(--notes-text-muted)] outline-none md:text-[1.75rem]"
+						class="mb-5 w-full border-0 bg-transparent p-0 text-[1.65rem] leading-tight font-bold tracking-tight text-[var(--notes-text)] placeholder-[var(--notes-text-muted)] outline-none md:text-[1.95rem]"
 					/>
 				{/if}
 
@@ -726,7 +726,7 @@
 															: 'text-[var(--notes-text-muted)] opacity-55 hover:text-[var(--notes-text)] hover:opacity-100 group-hover/heading:opacity-100'}"
 													>
 														<ChevronRightIcon
-															class="h-3.5 w-3.5 transition-transform duration-150 {item.isCollapsed
+															class="h-4 w-4 transition-transform duration-150 {item.isCollapsed
 																? ''
 																: 'rotate-90'}"
 															strokeWidth={2.5}
@@ -803,7 +803,7 @@
 				>
 					{#if vimEnabled && vimStatus}
 						<span
-							class="inline-flex h-9 min-w-[5rem] shrink-0 items-center justify-center rounded-xl border px-3 text-[13px] font-semibold transition-colors select-none {vimBadge.pillClass}"
+							class="inline-flex h-9.5 min-w-[5.25rem] shrink-0 items-center justify-center rounded-xl border px-3 text-sm font-semibold transition-colors select-none {vimBadge.pillClass}"
 							aria-label={`Vim ${vimBadge.label} mode`}
 						>
 							<span class="leading-none">{vimBadge.label}</span>
@@ -826,19 +826,19 @@
 								}}
 								title={btn.shortcut ? `${btn.title} (${btn.shortcut})` : btn.title}
 								aria-label={btn.shortcut ? `${btn.title} (${btn.shortcut})` : btn.title}
-								class="group relative flex h-10 w-10 shrink-0 items-center justify-center rounded-xl text-[var(--notes-text-secondary)] transition hover:bg-[var(--notes-hover)] hover:text-[var(--notes-text)] active:scale-95"
+								class="group relative flex h-10.5 w-10.5 shrink-0 items-center justify-center rounded-xl text-[var(--notes-text-secondary)] transition hover:bg-[var(--notes-hover)] hover:text-[var(--notes-text)] active:scale-95"
 							>
 								<!-- Floating Hover Tooltip -->
 								<span
-									class="pointer-events-none absolute bottom-full left-1/2 z-30 mb-2.5 hidden -translate-x-1/2 items-center gap-1.5 rounded-lg border border-[var(--notes-border)] bg-[var(--notes-editor)] px-2.5 py-1 text-[11.5px] font-medium whitespace-nowrap text-[var(--notes-text)] shadow-md group-hover:flex group-focus-visible:flex"
+									class="pointer-events-none absolute bottom-full left-1/2 z-30 mb-2.5 hidden -translate-x-1/2 items-center gap-1.5 rounded-lg border border-[var(--notes-border)] bg-[var(--notes-editor)] px-2.5 py-1 text-xs font-medium whitespace-nowrap text-[var(--notes-text)] shadow-md group-hover:flex group-focus-visible:flex"
 								>
 									<span>{btn.title}</span>
 									{#if btn.shortcut}
-										<kbd class="text-[10.5px] text-[var(--notes-text-muted)]">{btn.shortcut}</kbd>
+										<kbd class="text-[11px] text-[var(--notes-text-muted)]">{btn.shortcut}</kbd>
 									{/if}
 								</span>
 
-								<FormatIcon action={btn.action} class="h-5 w-5" />
+								<FormatIcon action={btn.action} class="h-5.5 w-5.5" />
 							</button>
 						{/each}
 					{/each}
@@ -864,9 +864,9 @@
 			type="button"
 			onclick={onOpenMobileSidebar}
 			aria-label="Open folders and notes menu"
-			class="pointer-events-auto flex h-12 w-12 shrink-0 items-center justify-center rounded-full border border-[var(--notes-border)] bg-[var(--notes-toolbar)] text-[var(--notes-text)] shadow-lg shadow-black/10 backdrop-blur-xl transition active:scale-95 dark:shadow-black/50"
+			class="pointer-events-auto flex h-[52px] w-[52px] shrink-0 items-center justify-center rounded-full border border-[var(--notes-border)] bg-[var(--notes-toolbar)] text-[var(--notes-text)] shadow-lg shadow-black/10 backdrop-blur-xl transition active:scale-95 dark:shadow-black/50"
 		>
-			<MenuIcon class="h-5 w-5" />
+			<MenuIcon class="h-5.5 w-5.5" />
 		</button>
 
 		<!-- Section 2: Center Floating Pill -->
@@ -885,9 +885,9 @@
 							mobileActionsOpen = false;
 							moveModalOpen = true;
 						}}
-						class="flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-left text-sm font-medium text-[var(--notes-text)] transition active:bg-[var(--notes-hover)]"
+						class="flex w-full items-center gap-3 rounded-xl px-3.5 py-3 text-left text-[15px] font-medium text-[var(--notes-text)] transition active:bg-[var(--notes-hover)]"
 					>
-						<FolderMoveIcon class="h-[18px] w-[18px] text-[var(--notes-text-secondary)]" strokeWidth={1.9} />
+						<FolderMoveIcon class="h-5 w-5 text-[var(--notes-text-secondary)]" strokeWidth={1.9} />
 						<span>Move to Folder</span>
 					</button>
 
@@ -898,10 +898,10 @@
 							mobileActionsOpen = false;
 							onTogglePin();
 						}}
-						class="flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-left text-sm font-medium text-[var(--notes-text)] transition active:bg-[var(--notes-hover)]"
+						class="flex w-full items-center gap-3 rounded-xl px-3.5 py-3 text-left text-[15px] font-medium text-[var(--notes-text)] transition active:bg-[var(--notes-hover)]"
 					>
 						<PinIcon
-							class="h-[18px] w-[18px] {note.isPinned
+							class="h-5 w-5 {note.isPinned
 								? 'text-[var(--notes-accent)]'
 								: 'text-[var(--notes-text-secondary)]'}"
 							strokeWidth={1.9}
@@ -917,9 +917,9 @@
 							mobileActionsOpen = false;
 							void shareOrExportNote();
 						}}
-						class="flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-left text-sm font-medium text-[var(--notes-text)] transition active:bg-[var(--notes-hover)]"
+						class="flex w-full items-center gap-3 rounded-xl px-3.5 py-3 text-left text-[15px] font-medium text-[var(--notes-text)] transition active:bg-[var(--notes-hover)]"
 					>
-						<ShareIcon class="h-[18px] w-[18px] text-[var(--notes-text-secondary)]" strokeWidth={1.9} />
+						<ShareIcon class="h-5 w-5 text-[var(--notes-text-secondary)]" strokeWidth={1.9} />
 						<span>Share Note</span>
 					</button>
 
@@ -932,24 +932,24 @@
 							mobileActionsOpen = false;
 							onDelete();
 						}}
-						class="flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-left text-sm font-medium text-[var(--notes-danger)] transition active:bg-red-500/10"
+						class="flex w-full items-center gap-3 rounded-xl px-3.5 py-3 text-left text-[15px] font-medium text-[var(--notes-danger)] transition active:bg-red-500/10"
 					>
-						<TrashIcon class="h-[18px] w-[18px]" strokeWidth={1.9} />
+						<TrashIcon class="h-5 w-5" strokeWidth={1.9} />
 						<span>Delete Note</span>
 					</button>
 				</div>
 			{/if}
 
 			<div
-				class="flex h-12 w-full items-center overflow-hidden rounded-full border border-[var(--notes-border)] bg-[var(--notes-toolbar)] shadow-lg shadow-black/10 backdrop-blur-xl dark:shadow-black/50"
+				class="flex h-[52px] w-full items-center overflow-hidden rounded-full border border-[var(--notes-border)] bg-[var(--notes-toolbar)] shadow-lg shadow-black/10 backdrop-blur-xl dark:shadow-black/50"
 			>
 				{#if !note}
 					<button
 						type="button"
 						onclick={onCreateNote}
-						class="flex h-full w-full items-center justify-center gap-2 px-4 text-sm font-semibold text-[var(--notes-accent)]"
+						class="flex h-full w-full items-center justify-center gap-2 px-4 text-[15px] font-semibold text-[var(--notes-accent)]"
 					>
-						<PlusIcon class="h-4 w-4" />
+						<PlusIcon class="h-5 w-5" />
 						<span>New Note</span>
 					</button>
 				{:else if isTrashed}
@@ -957,26 +957,26 @@
 						<button
 							type="button"
 							onclick={onRestore}
-							class="flex items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-semibold text-[var(--notes-accent)] active:bg-[var(--notes-hover)]"
+							class="flex items-center gap-1.5 rounded-full px-3 py-1.5 text-sm font-semibold text-[var(--notes-accent)] active:bg-[var(--notes-hover)]"
 						>
-							<RestoreIcon class="h-4 w-4" />
+							<RestoreIcon class="h-4.5 w-4.5" />
 							<span>Recover</span>
 						</button>
 						<div class="h-5 w-px bg-[var(--notes-border)]"></div>
 						<button
 							type="button"
 							onclick={onPermanentDelete}
-							class="flex items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-semibold text-[var(--notes-danger)] active:bg-red-500/10"
+							class="flex items-center gap-1.5 rounded-full px-3 py-1.5 text-sm font-semibold text-[var(--notes-danger)] active:bg-red-500/10"
 						>
-							<TrashIcon class="h-4 w-4" strokeWidth={2} />
+							<TrashIcon class="h-4.5 w-4.5" strokeWidth={2} />
 							<span>Delete</span>
 						</button>
 					</div>
 				{:else if isViewMode}
 					<!-- View Mode Pill: Current Folder Name + Options Menu Button -->
 					<div class="flex h-full w-full items-center justify-between gap-2 pr-1.5 pl-4">
-						<div class="flex min-w-0 flex-1 items-center gap-2.5 text-[15px] font-medium text-[var(--notes-text)] select-none">
-							<FolderIcon class="h-5 w-5 shrink-0 text-[var(--notes-accent)]" strokeWidth={2} />
+						<div class="flex min-w-0 flex-1 items-center gap-2.5 text-base font-medium text-[var(--notes-text)] select-none">
+							<FolderIcon class="h-5.5 w-5.5 shrink-0 text-[var(--notes-accent)]" strokeWidth={2} />
 							<span class="truncate">{currentFolderName}</span>
 						</div>
 
@@ -986,11 +986,11 @@
 							aria-expanded={mobileActionsOpen}
 							aria-haspopup="menu"
 							aria-label="Note options"
-							class="flex h-9 w-9 shrink-0 items-center justify-center rounded-full transition active:scale-95 {mobileActionsOpen
+							class="flex h-10 w-10 shrink-0 items-center justify-center rounded-full transition active:scale-95 {mobileActionsOpen
 								? 'bg-[var(--notes-hover)] text-[var(--notes-accent)]'
 								: 'text-[var(--notes-text-secondary)] hover:bg-[var(--notes-hover)]'}"
 						>
-							<MoreHorizontalIcon class="h-5 w-5" />
+							<MoreHorizontalIcon class="h-5.5 w-5.5" />
 						</button>
 					</div>
 				{:else}
@@ -999,7 +999,7 @@
 						{#if vimEnabled && vimStatus}
 							<div class="flex shrink-0 items-center pl-2">
 								<span
-									class="inline-flex h-8 min-w-[4.5rem] items-center justify-center rounded-full border px-2.5 text-xs font-semibold transition-colors select-none {vimBadge.pillClass}"
+									class="inline-flex h-8.5 min-w-[4.75rem] items-center justify-center rounded-full border px-2.5 text-[13px] font-semibold transition-colors select-none {vimBadge.pillClass}"
 									aria-label={`Vim ${vimBadge.label} mode`}
 								>
 									<span class="leading-none">{vimBadge.label}</span>
@@ -1018,9 +1018,9 @@
 									onmousedown={(e) => e.preventDefault()}
 									onclick={() => void runFormat(btn.action)}
 									aria-label={btn.title}
-									class="flex h-10 w-10 shrink-0 items-center justify-center rounded-full text-[var(--notes-text-secondary)] transition active:scale-90 active:bg-[var(--notes-hover)] active:text-[var(--notes-text)]"
+									class="flex h-11 w-11 shrink-0 items-center justify-center rounded-full text-[var(--notes-text-secondary)] transition active:scale-90 active:bg-[var(--notes-hover)] active:text-[var(--notes-text)]"
 								>
-									<FormatIcon action={btn.action} class="h-5 w-5" />
+									<FormatIcon action={btn.action} class="h-5.5 w-5.5" />
 								</button>
 							{/each}
 						</div>
@@ -1036,18 +1036,18 @@
 					type="button"
 					onclick={() => onModeChange('edit')}
 					aria-label="Edit note"
-					class="pointer-events-auto flex h-12 w-12 shrink-0 items-center justify-center rounded-full border border-[var(--notes-border)] bg-[var(--notes-toolbar)] text-[var(--notes-accent)] shadow-lg shadow-black/10 backdrop-blur-xl transition active:scale-95 dark:shadow-black/50"
+					class="pointer-events-auto flex h-[52px] w-[52px] shrink-0 items-center justify-center rounded-full border border-[var(--notes-border)] bg-[var(--notes-toolbar)] text-[var(--notes-accent)] shadow-lg shadow-black/10 backdrop-blur-xl transition active:scale-95 dark:shadow-black/50"
 				>
-					<PencilIcon class="h-5 w-5" />
+					<PencilIcon class="h-5.5 w-5.5" />
 				</button>
 			{:else}
 				<button
 					type="button"
 					onclick={() => onModeChange('view')}
 					aria-label="Done editing (open view mode)"
-					class="pointer-events-auto flex h-12 w-12 shrink-0 items-center justify-center rounded-full bg-[var(--notes-accent)] text-white shadow-lg shadow-black/15 transition active:scale-95 dark:text-[#1c1c1e]"
+					class="pointer-events-auto flex h-[52px] w-[52px] shrink-0 items-center justify-center rounded-full bg-[var(--notes-accent)] text-white shadow-lg shadow-black/15 transition active:scale-95 dark:text-[#1c1c1e]"
 				>
-					<CheckIcon class="h-5 w-5" strokeWidth={2.6} />
+					<CheckIcon class="h-5.5 w-5.5" strokeWidth={2.6} />
 				</button>
 			{/if}
 		{:else}
@@ -1055,9 +1055,9 @@
 				type="button"
 				onclick={onCreateNote}
 				aria-label="Create new note"
-				class="pointer-events-auto flex h-12 w-12 shrink-0 items-center justify-center rounded-full bg-[var(--notes-accent)] text-white shadow-lg shadow-black/15 transition active:scale-95 dark:text-[#1c1c1e]"
+				class="pointer-events-auto flex h-[52px] w-[52px] shrink-0 items-center justify-center rounded-full bg-[var(--notes-accent)] text-white shadow-lg shadow-black/15 transition active:scale-95 dark:text-[#1c1c1e]"
 			>
-				<ComposeIcon class="h-5 w-5" strokeWidth={2.2} />
+				<ComposeIcon class="h-5.5 w-5.5" strokeWidth={2.2} />
 			</button>
 		{/if}
 	</div>
@@ -1084,10 +1084,10 @@
 			>
 				<div class="flex items-center justify-between border-b border-[var(--notes-border-subtle)] px-4 py-3.5">
 					<div class="min-w-0">
-						<h3 id="move-note-modal-title" class="text-sm font-semibold text-[var(--notes-text)]">
+						<h3 id="move-note-modal-title" class="text-base font-semibold text-[var(--notes-text)]">
 							Move Note
 						</h3>
-						<p class="truncate text-xs text-[var(--notes-text-muted)]">
+						<p class="truncate text-[13px] text-[var(--notes-text-muted)]">
 							{note.title.trim() || 'Untitled Note'}
 						</p>
 					</div>
@@ -1097,7 +1097,7 @@
 						aria-label="Close move modal"
 						class="rounded-lg p-1.5 text-[var(--notes-text-muted)] transition hover:bg-[var(--notes-hover)] hover:text-[var(--notes-text)]"
 					>
-						<CloseIcon class="h-4 w-4" />
+						<CloseIcon class="h-4.5 w-4.5" />
 					</button>
 				</div>
 
@@ -1107,7 +1107,7 @@
 						<button
 							type="button"
 							onclick={() => selectMoveDestination(opt.id)}
-							class="relative flex w-full items-center gap-2.5 rounded-xl py-2.5 pr-3 text-left text-sm transition {isCurrent
+							class="relative flex w-full items-center gap-2.5 rounded-xl py-2.5 pr-3 text-left text-[15px] transition {isCurrent
 								? 'bg-[var(--notes-accent-soft)] font-medium text-[var(--notes-text)]'
 								: 'text-[var(--notes-text)] hover:bg-[var(--notes-hover)]'}"
 							style="padding-left: {12 + opt.depth * 18}px"
@@ -1119,10 +1119,10 @@
 									aria-hidden="true"
 								></span>
 							{/each}
-							<FolderIcon class="h-4 w-4 shrink-0 text-[var(--notes-accent)]" />
+							<FolderIcon class="h-4.5 w-4.5 shrink-0 text-[var(--notes-accent)]" />
 							<span class="min-w-0 flex-1 truncate">{opt.name}</span>
 							{#if isCurrent}
-								<CheckIcon class="h-4 w-4 shrink-0 text-[var(--notes-accent)]" strokeWidth={2.5} />
+								<CheckIcon class="h-4.5 w-4.5 shrink-0 text-[var(--notes-accent)]" strokeWidth={2.5} />
 							{/if}
 						</button>
 					{/each}

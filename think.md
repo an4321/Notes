@@ -3,20 +3,11 @@ I think this might be good enough to be a real app i can even charge for it.
 And I'll still make it open-source.
 Before doing that make auto-focus an option in settings.
 
-Now do these:
-- Add everything need to make this app a PWA.
-- When the page loads i see the create note page for a second because the
-  content hasn't loaded yet, instead of that show a loading page.
-- Add a splash screen for PWA. Sometime adding a splash screen can cause 500
-  errors, keep that in mind.
+i need spell check.
 
-The mobile part needs some work:
-- The fonts might be too small, because of this small font the app zoom in a
-  little bit and i don't want any zooming to be allowed.
-- Add some safe area padding to the mobile bottom bar. The bottom bar goes
-  behind when the keyboard is opened, can it made to show up above it.
-- On iphone it also shows a keyboard of there own, is there a way to toggle
-  that off? Just say no if its not possible.
+there seems to be a few very large files, in this codebase, split them so that
+its easier to understand, if something makes senese to be 500 lines long than
+keep it but i think 1k lines it a little too much.
 
 Next:
 - The MarkdownEditor component is too big, maybe split it into separate files.
