@@ -179,14 +179,14 @@
 		if (isTrashed) return;
 		onModeChange('edit');
 		await tick();
-		cmEditorRef?.focus({ searchRaw: blockRaw });
+		cmEditorRef?.focus({ searchRaw: blockRaw }, { center: true });
 	}
 
 	async function enterEditAtBottom() {
 		if (isTrashed) return;
 		onModeChange('edit');
 		await tick();
-		cmEditorRef?.focus('end');
+		cmEditorRef?.focus('end', { center: true });
 	}
 
 	async function runFormat(action: FormatAction) {
@@ -380,6 +380,7 @@
 						}}
 						placeholder="Title"
 						aria-label="Note title"
+						spellcheck={true}
 						class="mb-5 w-full border-0 bg-transparent p-0 text-[1.65rem] leading-tight font-bold tracking-tight text-[var(--notes-text)] placeholder-[var(--notes-text-muted)] outline-none md:text-[1.95rem]"
 					/>
 				{/if}
@@ -416,7 +417,7 @@
 						<!-- svelte-ignore a11y_no_static_element_interactions -->
 						<div
 							onclick={() => cmEditorRef?.focus('end')}
-							class="min-h-36 flex-1 cursor-text pb-[calc(7rem+env(safe-area-inset-bottom,0px)+var(--keyboard-offset))]"
+							class="min-h-[calc(60vh+var(--keyboard-offset))] flex-1 cursor-text pb-[calc(7rem+env(safe-area-inset-bottom,0px)+var(--keyboard-offset))]"
 							aria-hidden="true"
 						></div>
 					</div>

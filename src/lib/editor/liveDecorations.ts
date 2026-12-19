@@ -97,11 +97,11 @@ function buildLivePreviewDecorations(view: EditorView): DecorationSet {
 	const replaces: Array<{ from: number; to: number; deco: Decoration }> = [];
 	const styledLines = new Set<string>();
 
-	const addLineClass = (lineFrom: number, cls: string) => {
+	const addLineClass = (lineFrom: number, cls: string, extraAttrs?: Record<string, string>) => {
 		const key = `${lineFrom}:${cls}`;
 		if (styledLines.has(key)) return;
 		styledLines.add(key);
-		marks.push(Decoration.line({ attributes: { class: cls } }).range(lineFrom));
+		marks.push(Decoration.line({ attributes: { class: cls, ...extraAttrs } }).range(lineFrom));
 	};
 
 	const addReplace = (from: number, to: number, deco: Decoration) => {
@@ -185,7 +185,7 @@ function buildLivePreviewDecorations(view: EditorView): DecorationSet {
 						let cls = 'cm-md-codeblock';
 						if (ln === startLine) cls += ' cm-md-codeblock-start';
 						if (ln === endLine) cls += ' cm-md-codeblock-end';
-						addLineClass(line.from, cls);
+						addLineClass(line.from, cls, { spellcheck: 'false' });
 						if (ln === startLine || ln === endLine) {
 							marks.push(
 								Decoration.mark({
@@ -317,10 +317,10 @@ function buildLivePreviewDecorations(view: EditorView): DecorationSet {
 					const tickLen = tickMatch ? tickMatch[1].length : 1;
 					if (raw.length > tickLen * 2 && raw.endsWith('`'.repeat(tickLen))) {
 						marks.push(
-							Decoration.mark({ class: 'cm-md-inline-code' }).range(
-								node.from + tickLen,
-								node.to - tickLen
-							)
+							Decoration.mark({
+								class: 'cm-md-inline-code',
+								attributes: { spellcheck: 'false' }
+							}).range(node.from + tickLen, node.to - tickLen)
 						);
 						if (!active) {
 							addReplace(node.from, node.from + tickLen, Decoration.replace({}));

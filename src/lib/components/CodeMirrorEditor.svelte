@@ -1,3 +1,84 @@
+<script module lang="ts">
+	import type { EditorView as CMEditorView } from '@codemirror/view';
+
+	let vimKeymapsRegistered = false;
+	const VIM_CENTER_RATIO = 0.4;
+
+	function findScrollContainer(el: HTMLElement): HTMLElement | null {
+		let parent = el.parentElement;
+		while (parent) {
+			const overflowY = getComputedStyle(parent).overflowY;
+			if (overflowY === 'auto' || overflowY === 'scroll') {
+				return parent;
+			}
+			parent = parent.parentElement;
+		}
+		return null;
+	}
+
+	function getContentScrollOffset(editorView: CMEditorView, scrollEl: HTMLElement): number {
+		return (
+			editorView.contentDOM.getBoundingClientRect().top -
+			scrollEl.getBoundingClientRect().top +
+			scrollEl.scrollTop
+		);
+	}
+
+	function scrollCursorToPosition(
+		editorView: CMEditorView,
+		position: 'center' | 'top' | 'bottom',
+		ratio = VIM_CENTER_RATIO
+	) {
+		const scrollEl = findScrollContainer(editorView.dom);
+		if (!scrollEl) return;
+
+		const applyScroll = () => {
+			if (!editorView.dom.isConnected) return;
+			const containerRect = scrollEl.getBoundingClientRect();
+			const vv = typeof window !== 'undefined' ? window.visualViewport : null;
+			const visibleTop = vv ? Math.max(containerRect.top, vv.offsetTop) : containerRect.top;
+			const visibleBottom = vv
+				? Math.min(containerRect.bottom, vv.offsetTop + vv.height)
+				: containerRect.bottom;
+			const topInset = Math.max(0, visibleTop - containerRect.top);
+			const visibleHeight = Math.max(0, visibleBottom - visibleTop);
+			if (visibleHeight <= 0) return;
+
+			const head = editorView.state.selection.main.head;
+			const coords = editorView.coordsAtPos(head);
+
+			let cursorTopInScroll: number;
+			let cursorBottomInScroll: number;
+
+			if (coords) {
+				cursorTopInScroll = coords.top - containerRect.top + scrollEl.scrollTop;
+				cursorBottomInScroll = coords.bottom - containerRect.top + scrollEl.scrollTop;
+			} else {
+				const block = editorView.lineBlockAt(head);
+				const contentOffset = getContentScrollOffset(editorView, scrollEl);
+				cursorTopInScroll = contentOffset + block.top;
+				cursorBottomInScroll = contentOffset + block.bottom;
+			}
+
+			let targetScrollTop: number;
+			if (position === 'top') {
+				targetScrollTop = cursorTopInScroll - topInset - 16;
+			} else if (position === 'bottom') {
+				targetScrollTop = cursorBottomInScroll - (topInset + visibleHeight) + 96;
+			} else {
+				const cursorMid = (cursorTopInScroll + cursorBottomInScroll) / 2;
+				targetScrollTop = cursorMid - (topInset + visibleHeight * ratio);
+			}
+
+			const maxScrollTop = Math.max(0, scrollEl.scrollHeight - scrollEl.clientHeight);
+			scrollEl.scrollTop = Math.min(maxScrollTop, Math.max(0, targetScrollTop));
+		};
+
+		applyScroll();
+		requestAnimationFrame(applyScroll);
+	}
+</script>
+
 <script lang="ts">
 	import { onDestroy, onMount, untrack } from 'svelte';
 	import { Compartment, EditorSelection, EditorState } from '@codemirror/state';
@@ -87,6 +168,51 @@
 		if (!cm || hookedCMs.has(cm)) return;
 		hookedCMs.add(cm);
 
+		// CodeMirror's .cm-scroller uses overflow: visible, so delegate Vim's scroll
+		// measurements and movements to the actual scrollable editor pane.
+		const originalGetScrollInfo = cm.getScrollInfo.bind(cm);
+		cm.getScrollInfo = () => {
+			const scrollEl = findScrollContainer(editorView.dom);
+			if (!scrollEl) return originalGetScrollInfo();
+			const contentOffset = getContentScrollOffset(editorView, scrollEl);
+			return {
+				left: scrollEl.scrollLeft,
+				top: scrollEl.scrollTop - contentOffset,
+				height: scrollEl.scrollHeight,
+				width: scrollEl.scrollWidth,
+				clientHeight: scrollEl.clientHeight,
+				clientWidth: scrollEl.clientWidth
+			};
+		};
+
+		const originalScrollTo = cm.scrollTo.bind(cm);
+		cm.scrollTo = (x?: number | null, y?: number | null) => {
+			const scrollEl = findScrollContainer(editorView.dom);
+			if (!scrollEl) {
+				originalScrollTo(x, y);
+				return;
+			}
+			if (x != null) scrollEl.scrollLeft = x;
+			if (y != null) {
+				const contentOffset = getContentScrollOffset(editorView, scrollEl);
+				const maxScrollTop = Math.max(0, scrollEl.scrollHeight - scrollEl.clientHeight);
+				scrollEl.scrollTop = Math.min(maxScrollTop, Math.max(0, y + contentOffset));
+			}
+		};
+
+		const originalFindPosV = cm.findPosV.bind(cm);
+		cm.findPosV = (start, amount, unit, goalColumn) => {
+			if (unit === 'page') {
+				const scrollEl = findScrollContainer(editorView.dom);
+				if (scrollEl) {
+					const lineHeight = Math.max(1, cm.defaultTextHeight());
+					const pageLines = Math.max(1, Math.floor(scrollEl.clientHeight / lineHeight));
+					return originalFindPosV(start, amount * pageLines, 'line', goalColumn);
+				}
+			}
+			return originalFindPosV(start, amount, unit, goalColumn);
+		};
+
 		const originalOpenNotification = cm.openNotification.bind(cm);
 		cm.openNotification = (
 			template: Node,
@@ -129,12 +255,20 @@
 		return true;
 	}
 
+	function buildContentAttrs(isVim: boolean) {
+		return EditorView.contentAttributes.of({
+			spellcheck: 'true',
+			autocorrect: isVim ? 'off' : 'on',
+			autocapitalize: isVim ? 'off' : 'sentences'
+		});
+	}
+
 	function createEditorState(docText: string, initialVim: boolean): EditorState {
 		return EditorState.create({
 			doc: docText,
 			extensions: [
 				panelCompartment.of(panelContainerEl ? panels({ bottomContainer: panelContainerEl }) : []),
-				vimCompartment.of(initialVim ? vim() : []),
+				vimCompartment.of([initialVim ? vim() : [], buildContentAttrs(initialVim)]),
 				drawSelection(),
 				markdown({ base: markdownLanguage, extensions: GFM }),
 				history(),
@@ -209,6 +343,27 @@
 	onMount(() => {
 		if (!hostEl) return;
 
+		if (!vimKeymapsRegistered) {
+			vimKeymapsRegistered = true;
+			Vim.noremap('H', '^', '');
+			Vim.noremap('L', '$', '');
+
+			Vim.defineAction('scrollToCursor', (cm, actionArgs) => {
+				const targetView = (cm as unknown as { cm6?: EditorView }).cm6;
+				if (!targetView) return;
+				const pos =
+					actionArgs?.position === 'top' || actionArgs?.position === 'bottom'
+						? actionArgs.position
+						: 'center';
+				scrollCursorToPosition(targetView, pos, VIM_CENTER_RATIO);
+			});
+
+			for (const key of ['<C-d>', '<C-u>', '<C-f>', '<C-b>', 'G', 'gg', 'n', 'N']) {
+				Vim.noremap(key, `${key}zz`, 'normal');
+				Vim.noremap(key, `${key}zz`, 'visual');
+			}
+		}
+
 		if (!vimExRegistered) {
 			vimExRegistered = true;
 			Vim.defineEx('write', 'w', () => {
@@ -256,8 +411,23 @@
 		};
 		window.addEventListener('keydown', handleWindowKeydownCapture, true);
 
+		// Re-center the cursor above the virtual keyboard when it opens on touch devices
+		const vv = window.visualViewport;
+		let lastVvHeight = vv ? vv.height : window.innerHeight;
+		const handleVisualViewportResize = () => {
+			if (!vv) return;
+			const nextHeight = vv.height;
+			const keyboardOpen = window.innerHeight - nextHeight > 100;
+			if (keyboardOpen && nextHeight < lastVvHeight && view?.hasFocus) {
+				scrollCursorToPosition(view, 'center', VIM_CENTER_RATIO);
+			}
+			lastVvHeight = nextHeight;
+		};
+		vv?.addEventListener('resize', handleVisualViewportResize);
+
 		return () => {
 			window.removeEventListener('keydown', handleWindowKeydownCapture, true);
+			vv?.removeEventListener('resize', handleVisualViewportResize);
 		};
 	});
 
@@ -308,7 +478,7 @@
 		untrack(() => {
 			if (!view) return;
 			view.dispatch({
-				effects: vimCompartment.reconfigure(enabled ? vim() : [])
+				effects: vimCompartment.reconfigure([enabled ? vim() : [], buildContentAttrs(enabled)])
 			});
 			if (enabled) {
 				attachVimModeListener(view);
@@ -344,7 +514,10 @@
 		});
 	});
 
-	export function focus(target: 'start' | 'end' | { searchRaw?: string } = 'end') {
+	export function focus(
+		target: 'start' | 'end' | { searchRaw?: string } = 'end',
+		options?: { center?: boolean }
+	) {
 		if (!view) return;
 		const doc = view.state.doc;
 		let pos = target === 'start' ? 0 : doc.length;
@@ -362,9 +535,13 @@
 
 		view.dispatch({
 			selection: EditorSelection.cursor(pos),
-			scrollIntoView: true
+			scrollIntoView: !options?.center
 		});
 		view.focus();
+
+		if (options?.center) {
+			scrollCursorToPosition(view, 'center', VIM_CENTER_RATIO);
+		}
 	}
 
 	export function focusCurrent() {

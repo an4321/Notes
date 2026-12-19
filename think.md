@@ -3,10 +3,6 @@ I think this might be good enough to be a real app i can even charge for it.
 And I'll still make it open-source.
 Before doing that make auto-focus an option in settings.
 
-i need spell check.
-
-- In vim mode can i bind shift+h & shift+l to ^ & $
-
 Next:
 - Does the app load all notes at once?
 - how do i enable pasting images?
