@@ -5,6 +5,7 @@
 	import type { FolderDTO, NoteDTO } from '#lib/types.ts';
 	import { formatShortDate } from '#lib/dates.ts';
 	import { stripMarkdown } from '#lib/markdown.ts';
+	import { searchNotesApi } from '#lib/workspaceApi.ts';
 	import { CloseIcon, FileTextIcon, FolderIcon, PinIcon, SearchIcon } from '#lib/icons/index.ts';
 
 	interface Props {
@@ -22,6 +23,7 @@
 	let activeIndex = $state(0);
 	let inputEl: HTMLInputElement | undefined = $state();
 	let listEl: HTMLDivElement | undefined = $state();
+	let remoteMatchIds = $state<Set<string>>(new Set());
 
 	let defaultFolderId = $derived(folders.find((f) => f.isDefault)?.id ?? null);
 
@@ -49,47 +51,92 @@
 		return 'Notes';
 	}
 
-	let results = $derived.by(() => {
-		const q = query.trim().toLowerCase();
-		const items = notes.map((note) => ({
-			note,
-			folderPath: getFolderPath(note),
-			snippet: stripMarkdown(note.content)
-		}));
+	function getNoteSnippet(note: NoteDTO): string {
+		if (note.snippet !== undefined) return note.snippet;
+		return stripMarkdown(note.content.slice(0, 360));
+	}
 
-		if (!q) {
-			return items.sort((a, b) => {
-				if (a.note.isPinned !== b.note.isPinned) return a.note.isPinned ? -1 : 1;
-				return b.note.updatedAt - a.note.updatedAt;
-			});
+	// Query server-side search for unloaded note bodies while keeping local matching instant
+	$effect(() => {
+		const isOpen = open;
+		const q = query.trim();
+		if (!isOpen || !q) {
+			remoteMatchIds = new Set();
+			return;
 		}
 
-		const scored = items
-			.map((item) => {
-				const title = item.note.title.toLowerCase();
-				const folder = item.folderPath.toLowerCase();
-				const content = item.note.content.toLowerCase();
-				let score = 0;
-				if (title.startsWith(q)) score = 4;
-				else if (title.includes(q)) score = 3;
-				else if (folder.includes(q)) score = 2;
-				else if (content.includes(q)) score = 1;
-				return { item, score };
-			})
-			.filter((entry) => entry.score > 0)
-			.sort((a, b) => {
-				if (b.score !== a.score) return b.score - a.score;
-				if (a.item.note.isPinned !== b.item.note.isPinned) return a.item.note.isPinned ? -1 : 1;
-				return b.item.note.updatedAt - a.item.note.updatedAt;
-			});
+		const controller = new AbortController();
+		const timer = setTimeout(async () => {
+			try {
+				const matched = await searchNotesApi(q, controller.signal);
+				if (matched && !controller.signal.aborted) {
+					remoteMatchIds = new Set(matched.map((n) => n.id));
+				}
+			} catch {
+				// Ignore aborted/network errors; local results still display
+			}
+		}, 120);
 
-		return scored.map((entry) => entry.item);
+		return () => {
+			clearTimeout(timer);
+			controller.abort();
+		};
+	});
+
+	let results = $derived.by(() => {
+		const q = query.trim().toLowerCase();
+
+		if (!q) {
+			return [...notes]
+				.sort((a, b) => {
+					if (a.isPinned !== b.isPinned) return a.isPinned ? -1 : 1;
+					return b.updatedAt - a.updatedAt;
+				})
+				.map((note) => ({
+					note,
+					folderPath: getFolderPath(note),
+					snippet: getNoteSnippet(note)
+				}));
+		}
+
+		const scored: Array<{ note: NoteDTO; folderPath: string; score: number }> = [];
+		for (const note of notes) {
+			const folderPath = getFolderPath(note);
+			const title = note.title.toLowerCase();
+			let score = 0;
+			if (title.startsWith(q)) score = 4;
+			else if (title.includes(q)) score = 3;
+			else if (folderPath.toLowerCase().includes(q)) score = 2;
+			else if (
+				(note.contentLoaded !== false && note.content.toLowerCase().includes(q)) ||
+				(note.snippet && note.snippet.toLowerCase().includes(q)) ||
+				remoteMatchIds.has(note.id)
+			) {
+				score = 1;
+			}
+			if (score > 0) {
+				scored.push({ note, folderPath, score });
+			}
+		}
+
+		scored.sort((a, b) => {
+			if (b.score !== a.score) return b.score - a.score;
+			if (a.note.isPinned !== b.note.isPinned) return a.note.isPinned ? -1 : 1;
+			return b.note.updatedAt - a.note.updatedAt;
+		});
+
+		return scored.map((entry) => ({
+			note: entry.note,
+			folderPath: entry.folderPath,
+			snippet: getNoteSnippet(entry.note)
+		}));
 	});
 
 	$effect(() => {
 		if (open) {
 			query = '';
 			activeIndex = 0;
+			remoteMatchIds = new Set();
 			void tick().then(() => {
 				inputEl?.focus();
 				inputEl?.select();
@@ -112,7 +159,6 @@
 
 	function selectItem(noteId: string) {
 		onSelectNote(noteId);
-		onClose();
 	}
 
 	function handleKeydown(e: KeyboardEvent) {

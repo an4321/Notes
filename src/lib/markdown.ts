@@ -22,33 +22,8 @@ function sanitizeUrl(url: string): string | null {
 	return null;
 }
 
-function parseInline(text: string): string {
-	// Extract inline code spans first so inner markdown characters aren't processed
-	const codeSpans: string[] = [];
-	let work = text.replace(/`([^`\n]+)`/g, (_match, code: string) => {
-		const token = `\u0000CODE${codeSpans.length}\u0000`;
-		codeSpans.push(`<code>${escapeHtml(code)}</code>`);
-		return token;
-	});
-
-	work = escapeHtml(work);
-
-	// Images ![alt](url)
-	work = work.replace(/!\[([^\]]*)\]\(([^)\s]+)\)/g, (_m, alt: string, url: string) => {
-		const safe = sanitizeUrl(url);
-		if (!safe) return escapeHtml(_m);
-		return `<img src="${safe}" alt="${alt}" loading="lazy" />`;
-	});
-
-	// Links [label](url)
-	work = work.replace(/\[([^\]]+)\]\(([^)\s]+)\)/g, (_m, label: string, url: string) => {
-		const safe = sanitizeUrl(url);
-		if (!safe) return label;
-		const external = safe.startsWith('http://') || safe.startsWith('https://');
-		const attrs = external ? ' target="_blank" rel="noopener noreferrer"' : '';
-		return `<a href="${safe}"${attrs}>${label}</a>`;
-	});
-
+function formatInlineStyles(escapedText: string): string {
+	let work = escapedText;
 	// Bold + Italic
 	work = work.replace(/\*\*\*([^*]+)\*\*\*/g, '<strong><em>$1</em></strong>');
 	// Bold
@@ -64,9 +39,62 @@ function parseInline(text: string): string {
 		/==([^=]+)==/g,
 		'<mark class="rounded bg-[var(--notes-accent-soft)] px-1 text-inherit">$1</mark>'
 	);
+	return work;
+}
 
-	// Restore inline code spans
-	work = work.replace(/\u0000CODE(\d+)\u0000/g, (_m, idx: string) => codeSpans[Number(idx)] ?? '');
+function makeSentinel(text: string): string {
+	let sentinel = '\u0000MP';
+	while (text.includes(sentinel)) {
+		sentinel += 'X';
+	}
+	return sentinel;
+}
+
+function parseInline(text: string): string {
+	const sentinel = makeSentinel(text);
+	const codeSpans: string[] = [];
+	const inlineHtmlTokens: string[] = [];
+
+	// 1. Extract inline code spans first so inner markdown characters aren't processed
+	let work = text.replace(/`([^`\n]+)`/g, (_match, code: string) => {
+		const token = `${sentinel}C${codeSpans.length}${sentinel}`;
+		codeSpans.push(`<code>${escapeHtml(code)}</code>`);
+		return token;
+	});
+
+	// 2. Extract images ![alt](url) before escaping/styling so URLs aren't double-escaped or corrupted
+	work = work.replace(/!\[([^\]]*)\]\(([^)\s]+)\)/g, (rawMatch, alt: string, url: string) => {
+		const safe = sanitizeUrl(url);
+		if (!safe) return rawMatch;
+		const token = `${sentinel}H${inlineHtmlTokens.length}${sentinel}`;
+		inlineHtmlTokens.push(`<img src="${safe}" alt="${escapeHtml(alt)}" loading="lazy" />`);
+		return token;
+	});
+
+	// 3. Extract links [label](url) before escaping/styling so URLs with _, *, & stay intact
+	work = work.replace(/\[([^\]]+)\]\(([^)\s]+)\)/g, (_m, label: string, url: string) => {
+		const safe = sanitizeUrl(url);
+		const formattedLabel = formatInlineStyles(escapeHtml(label));
+		const token = `${sentinel}H${inlineHtmlTokens.length}${sentinel}`;
+		if (!safe) {
+			inlineHtmlTokens.push(formattedLabel);
+		} else {
+			const external = safe.startsWith('http://') || safe.startsWith('https://');
+			const attrs = external ? ' target="_blank" rel="noopener noreferrer"' : '';
+			inlineHtmlTokens.push(`<a href="${safe}"${attrs}>${formattedLabel}</a>`);
+		}
+		return token;
+	});
+
+	// 4. Escape remaining plain text and apply inline styles
+	work = formatInlineStyles(escapeHtml(work));
+
+	// 5. Restore protected link/image HTML tokens, then inline code spans
+	const htmlTokenRe = new RegExp(`${sentinel}H(\\d+)${sentinel}`, 'g');
+	work = work.replace(htmlTokenRe, (_m, idx: string) => inlineHtmlTokens[Number(idx)] ?? '');
+
+	const codeTokenRe = new RegExp(`${sentinel}C(\\d+)${sentinel}`, 'g');
+	work = work.replace(codeTokenRe, (_m, idx: string) => codeSpans[Number(idx)] ?? '');
 
 	return work;
 }
@@ -273,11 +301,33 @@ export function stripMarkdown(source: string): string {
 		.trim();
 }
 
+function countWordsInString(text: string): number {
+	let words = 0;
+	let inWord = false;
+	for (let i = 0; i < text.length; i++) {
+		const code = text.charCodeAt(i);
+		const isSpace =
+			code === 32 || code === 10 || code === 13 || code === 9 || code === 12 || code === 160;
+		if (isSpace) {
+			inWord = false;
+		} else if (!inWord) {
+			inWord = true;
+			words++;
+		}
+	}
+	return words;
+}
+
 export function countWords(title: string, content: string): { words: number; chars: number } {
-	const combined = `${title}\n${content}`.trim();
-	if (!combined) return { words: 0, chars: 0 };
-	const words = combined.split(/\s+/).filter(Boolean).length;
-	return { words, chars: combined.length };
+	const words = countWordsInString(title) + countWordsInString(content);
+	if (words === 0) return { words: 0, chars: 0 };
+	const trimmedTitleLen = title.trim().length;
+	const trimmedContentLen = content.trim().length;
+	const chars =
+		trimmedTitleLen > 0 && trimmedContentLen > 0
+			? title.trimStart().length + 1 + content.trimEnd().length
+			: trimmedTitleLen + trimmedContentLen;
+	return { words, chars };
 }
 
 export type FormatAction =
@@ -295,110 +345,6 @@ export type FormatAction =
 	| 'table'
 	| 'hr';
 
-export function applyFormatToValue(
-	value: string,
-	start: number,
-	end: number,
-	action: FormatAction
-): { value: string; selectionStart: number; selectionEnd: number } {
-	const selected = value.slice(start, end);
-	const before = value.slice(0, start);
-	const after = value.slice(end);
-
-	const wrapInline = (prefix: string, suffix: string, placeholder: string) => {
-		const inner = selected || placeholder;
-		const next = `${before}${prefix}${inner}${suffix}${after}`;
-		return {
-			value: next,
-			selectionStart: start + prefix.length,
-			selectionEnd: start + prefix.length + inner.length
-		};
-	};
-
-	const prefixLines = (prefix: string) => {
-		const lineStart = before.lastIndexOf('\n') + 1;
-		const chunk = value.slice(lineStart, end);
-		const lines = chunk.split('\n');
-		const prefixed = lines.map((l) => (l.startsWith(prefix) ? l.slice(prefix.length) : `${prefix}${l}`)).join('\n');
-		const next = `${value.slice(0, lineStart)}${prefixed}${after}`;
-		return {
-			value: next,
-			selectionStart: lineStart,
-			selectionEnd: lineStart + prefixed.length
-		};
-	};
-
-	switch (action) {
-		case 'bold':
-			return wrapInline('**', '**', 'bold text');
-		case 'italic':
-			return wrapInline('*', '*', 'italic text');
-		case 'strike':
-			return wrapInline('~~', '~~', 'strikethrough');
-		case 'code':
-			return wrapInline('`', '`', 'code');
-		case 'heading':
-			return prefixLines('## ');
-		case 'quote':
-			return prefixLines('> ');
-		case 'bullet':
-			return prefixLines('- ');
-		case 'checklist':
-			return prefixLines('- [ ] ');
-		case 'number': {
-			const lineStart = before.lastIndexOf('\n') + 1;
-			const chunk = value.slice(lineStart, end);
-			const lines = chunk.split('\n');
-			const numbered = lines.map((l, idx) => `${idx + 1}. ${l.replace(/^\d+\.\s+/, '')}`).join('\n');
-			const next = `${value.slice(0, lineStart)}${numbered}${after}`;
-			return {
-				value: next,
-				selectionStart: lineStart,
-				selectionEnd: lineStart + numbered.length
-			};
-		}
-		case 'codeblock': {
-			const inner = selected || '// code here';
-			const prefix = before.length > 0 && !before.endsWith('\n') ? '\n```\n' : '```\n';
-			const suffix = '\n```\n';
-			const next = `${before}${prefix}${inner}${suffix}${after}`;
-			return {
-				value: next,
-				selectionStart: start + prefix.length,
-				selectionEnd: start + prefix.length + inner.length
-			};
-		}
-		case 'link': {
-			const label = selected || 'link text';
-			const insert = `[${label}](https://)`;
-			const next = `${before}${insert}${after}`;
-			const urlStart = start + label.length + 3;
-			return {
-				value: next,
-				selectionStart: urlStart,
-				selectionEnd: urlStart + 'https://'.length
-			};
-		}
-		case 'table': {
-			const prefix = before.length > 0 && !before.endsWith('\n') ? '\n\n' : '';
-			const snippet = `| Column 1 | Column 2 |\n| --- | --- |\n| Value 1 | Value 2 |\n`;
-			const next = `${before}${prefix}${snippet}${after}`;
-			return {
-				value: next,
-				selectionStart: start + prefix.length + 2,
-				selectionEnd: start + prefix.length + 10
-			};
-		}
-		case 'hr': {
-			const prefix = before.length > 0 && !before.endsWith('\n') ? '\n\n' : '';
-			const insert = `${prefix}---\n\n`;
-			const next = `${before}${insert}${after}`;
-			const pos = start + insert.length;
-			return { value: next, selectionStart: pos, selectionEnd: pos };
-		}
-	}
-}
-
 export type BlockKind =
 	| 'heading'
 	| 'code'
@@ -414,26 +360,12 @@ export interface ParsedBlock {
 	raw: string;
 	kind: BlockKind;
 	blankLinesBefore: number;
-}
-
-export function classifyMarkdownBlock(raw: string): BlockKind {
-	const trimmed = raw.trim();
-	if (!trimmed) return 'paragraph';
-	if (/^```/.test(trimmed)) return 'code';
-	const lines = raw.replace(/\r\n/g, '\n').split('\n');
-	if (lines.length >= 2 && lines[0].includes('|') && isTableSeparator(lines[1])) return 'table';
-	if (/^\s*(?:-{3,}|\*{3,}|_{3,})\s*$/.test(trimmed)) return 'hr';
-	if (/^#{1,6}\s+/.test(lines[0])) return 'heading';
-	if (/^\s*[-*+]\s+\[([ xX])\]\s*/.test(lines[0])) return 'task';
-	if (/^\s*[-*+]\s+/.test(lines[0])) return 'bullet';
-	if (/^\s*\d+\.\s+/.test(lines[0])) return 'ordered';
-	if (/^\s*>\s?/.test(lines[0])) return 'quote';
-	return 'paragraph';
+	startLine: number;
 }
 
 export function parseMarkdownBlocks(source: string): ParsedBlock[] {
 	if (!source.trim()) {
-		return [{ raw: '', kind: 'paragraph', blankLinesBefore: 0 }];
+		return [{ raw: '', kind: 'paragraph', blankLinesBefore: 0, startLine: 0 }];
 	}
 
 	const lines = source.replace(/\r\n/g, '\n').split('\n');
@@ -450,6 +382,7 @@ export function parseMarkdownBlocks(source: string): ParsedBlock[] {
 			continue;
 		}
 
+		const startLine = i;
 		const blankLinesBefore = pendingBlankLines;
 		pendingBlankLines = 0;
 
@@ -465,7 +398,7 @@ export function parseMarkdownBlocks(source: string): ParsedBlock[] {
 				}
 				i++;
 			}
-			blocks.push({ raw: buf.join('\n'), kind: 'code', blankLinesBefore });
+			blocks.push({ raw: buf.join('\n'), kind: 'code', blankLinesBefore, startLine });
 			continue;
 		}
 
@@ -477,41 +410,41 @@ export function parseMarkdownBlocks(source: string): ParsedBlock[] {
 				buf.push(lines[i]);
 				i++;
 			}
-			blocks.push({ raw: buf.join('\n'), kind: 'table', blankLinesBefore });
+			blocks.push({ raw: buf.join('\n'), kind: 'table', blankLinesBefore, startLine });
 			continue;
 		}
 
 		// Horizontal rule
 		if (/^\s*(?:-{3,}|\*{3,}|_{3,})\s*$/.test(line)) {
-			blocks.push({ raw: line, kind: 'hr', blankLinesBefore });
+			blocks.push({ raw: line, kind: 'hr', blankLinesBefore, startLine });
 			i++;
 			continue;
 		}
 
 		// Heading
 		if (/^#{1,6}\s+/.test(line)) {
-			blocks.push({ raw: line, kind: 'heading', blankLinesBefore });
+			blocks.push({ raw: line, kind: 'heading', blankLinesBefore, startLine });
 			i++;
 			continue;
 		}
 
 		// Task item (individual block so sibling items stay live-rendered)
 		if (/^\s*[-*+]\s+\[([ xX])\]\s*/.test(line)) {
-			blocks.push({ raw: line, kind: 'task', blankLinesBefore });
+			blocks.push({ raw: line, kind: 'task', blankLinesBefore, startLine });
 			i++;
 			continue;
 		}
 
 		// Bullet item
 		if (/^\s*[-*+]\s+/.test(line)) {
-			blocks.push({ raw: line, kind: 'bullet', blankLinesBefore });
+			blocks.push({ raw: line, kind: 'bullet', blankLinesBefore, startLine });
 			i++;
 			continue;
 		}
 
 		// Ordered list item
 		if (/^\s*\d+\.\s+/.test(line)) {
-			blocks.push({ raw: line, kind: 'ordered', blankLinesBefore });
+			blocks.push({ raw: line, kind: 'ordered', blankLinesBefore, startLine });
 			i++;
 			continue;
 		}
@@ -523,7 +456,7 @@ export function parseMarkdownBlocks(source: string): ParsedBlock[] {
 				buf.push(lines[i]);
 				i++;
 			}
-			blocks.push({ raw: buf.join('\n'), kind: 'quote', blankLinesBefore });
+			blocks.push({ raw: buf.join('\n'), kind: 'quote', blankLinesBefore, startLine });
 			continue;
 		}
 
@@ -543,31 +476,12 @@ export function parseMarkdownBlocks(source: string): ParsedBlock[] {
 			buf.push(lines[i]);
 			i++;
 		}
-		blocks.push({ raw: buf.join('\n'), kind: 'paragraph', blankLinesBefore });
+		blocks.push({ raw: buf.join('\n'), kind: 'paragraph', blankLinesBefore, startLine });
 	}
 
-	return blocks.length > 0 ? blocks : [{ raw: '', kind: 'paragraph', blankLinesBefore: 0 }];
-}
-
-export function serializeMarkdownBlocks(blocks: ParsedBlock[]): string {
-	const nonEmpty = blocks.filter((b, idx) => b.raw.length > 0 || blocks.length === 1 || idx < blocks.length - 1);
-	if (nonEmpty.length === 0) return '';
-	if (nonEmpty.length === 1 && !nonEmpty[0].raw) return '';
-
-	const parts: string[] = [];
-	for (let i = 0; i < nonEmpty.length; i++) {
-		const curr = nonEmpty[i];
-		if (!curr.raw && i === nonEmpty.length - 1) continue;
-		if (i === 0) {
-			if (curr.blankLinesBefore > 0) {
-				parts.push('\n'.repeat(curr.blankLinesBefore));
-			}
-		} else {
-			parts.push('\n'.repeat(1 + curr.blankLinesBefore));
-		}
-		parts.push(curr.raw);
-	}
-	return parts.join('');
+	return blocks.length > 0
+		? blocks
+		: [{ raw: '', kind: 'paragraph', blankLinesBefore: 0, startLine: 0 }];
 }
 
 export function renderSingleBlock(raw: string): string {

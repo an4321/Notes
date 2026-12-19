@@ -2,26 +2,34 @@ import { error, json } from '@sveltejs/kit';
 import type { RequestHandler } from './$types';
 import { deleteUserFolder, updateUserFolder } from '#lib/server/notes.ts';
 
+function isPlainObject(value: unknown): value is Record<string, unknown> {
+	return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
 export const PATCH: RequestHandler = async ({ locals, params, request }) => {
 	if (!locals.user) error(401, 'Unauthorized');
 
-	let body: { name?: unknown; parentId?: unknown };
+	let rawBody: unknown;
 	try {
-		body = await request.json();
+		rawBody = await request.json();
 	} catch {
 		error(400, 'Invalid JSON body');
 	}
 
-	const input: { name?: string; parentId?: string | null } = {};
-	if (body.name !== undefined) {
-		if (typeof body.name !== 'string') error(400, 'Invalid folder name');
-		input.name = body.name;
+	if (!isPlainObject(rawBody)) {
+		error(400, 'Invalid JSON body');
 	}
-	if (body.parentId !== undefined) {
-		if (body.parentId !== null && typeof body.parentId !== 'string') {
+
+	const input: { name?: string; parentId?: string | null } = {};
+	if (rawBody.name !== undefined) {
+		if (typeof rawBody.name !== 'string') error(400, 'Invalid folder name');
+		input.name = rawBody.name;
+	}
+	if (rawBody.parentId !== undefined) {
+		if (rawBody.parentId !== null && typeof rawBody.parentId !== 'string') {
 			error(400, 'Invalid parentId');
 		}
-		input.parentId = body.parentId;
+		input.parentId = rawBody.parentId;
 	}
 
 	try {

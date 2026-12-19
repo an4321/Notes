@@ -7,12 +7,12 @@
 	import {
 		addFolderAncestors,
 		buildDescendantsByFolder,
-		computeFolderNoteCounts,
 		createFolderApi,
 		createNoteApi,
 		deleteFolderApi,
 		deleteNoteApi,
 		emptyTrashApi,
+		fetchNoteApi,
 		moveFolderApi,
 		patchNoteApi,
 		renameFolderApi,
@@ -24,7 +24,6 @@
 	import ConfirmDialog, { type ConfirmModalConfig } from '#lib/components/ConfirmDialog.svelte';
 	import MoveFolderModal from '#lib/components/MoveFolderModal.svelte';
 	import MoveNoteModal from '#lib/components/editor/MoveNoteModal.svelte';
-	import WorkspaceLoading from '#lib/components/WorkspaceLoading.svelte';
 
 	let { data }: { data: PageData } = $props();
 
@@ -38,7 +37,7 @@
 	let selectedNoteId = $state<string | null>(initialFirstActive?.id ?? null);
 	let expandedIds = $state<Set<string>>(new Set(untrack(() => data.folders.map((f) => f.id))));
 
-	let workspaceReady = $state(false);
+	let isDesktop = $state(true);
 	let searchOpen = $state(false);
 	let editorMode = $state<EditorMode>('edit');
 	let sidebarOpen = $state(true);
@@ -48,6 +47,8 @@
 	let peekCloseTimer: ReturnType<typeof setTimeout> | null = null;
 
 	let saveState = $state<'saved' | 'saving' | 'error'>('saved');
+	let loadingNoteId = $state<string | null>(null);
+	let failedLoadNoteId = $state<string | null>(null);
 	let themePreference = $state<ThemePreference>('system');
 	let vimEnabled = $state(false);
 
@@ -64,6 +65,9 @@
 
 	let pendingSaveNoteId: string | null = null;
 	let saveTimer: ReturnType<typeof setTimeout> | null = null;
+	const saveVersionByNote = new Map<string, number>();
+	const inFlightSaveByNote = new Map<string, Promise<void>>();
+	const prefetchPromises = new Map<string, Promise<NoteDTO | null>>();
 
 	// Hydrate state strictly when SvelteKit `data` changes (never re-run on local state changes)
 	let lastHydratedData: PageData | null = untrack(() => data);
@@ -116,9 +120,16 @@
 			vimEnabled = localStorage.getItem('magpie-vim-mode') === 'true';
 		} catch {
 			// ignore storage errors
-		} finally {
-			workspaceReady = true;
 		}
+
+		const desktopQuery = window.matchMedia('(min-width: 768px)');
+		const updateIsDesktop = () => {
+			isDesktop = desktopQuery.matches;
+			if (isDesktop) mobileSidebarOpen = false;
+			else sidebarPeek = false;
+		};
+		updateIsDesktop();
+		desktopQuery.addEventListener('change', updateIsDesktop);
 
 		const mediaQuery = window.matchMedia('(prefers-color-scheme: dark)');
 		const handleMediaChange = () => {
@@ -142,15 +153,35 @@
 		};
 		window.addEventListener('keydown', handleGlobalKeydown);
 
-		const handleBeforeUnload = () => {
-			if (pendingSaveNoteId) void flushPendingSave();
+		const handleBeforeUnload = (e: BeforeUnloadEvent) => {
+			if (pendingSaveNoteId) {
+				void flushPendingSave({ keepalive: true });
+				e.preventDefault();
+			}
 		};
+		const handlePageHide = () => {
+			if (pendingSaveNoteId) void flushPendingSave({ keepalive: true });
+		};
+		const handleVisibilityChange = () => {
+			if (document.visibilityState === 'hidden' && pendingSaveNoteId) {
+				void flushPendingSave({ keepalive: true });
+			}
+		};
+
 		window.addEventListener('beforeunload', handleBeforeUnload);
+		window.addEventListener('pagehide', handlePageHide);
+		document.addEventListener('visibilitychange', handleVisibilityChange);
 
 		return () => {
+			if (saveTimer) clearTimeout(saveTimer);
+			if (toastTimer) clearTimeout(toastTimer);
+			if (peekCloseTimer) clearTimeout(peekCloseTimer);
+			desktopQuery.removeEventListener('change', updateIsDesktop);
 			mediaQuery.removeEventListener('change', handleMediaChange);
 			window.removeEventListener('keydown', handleGlobalKeydown);
 			window.removeEventListener('beforeunload', handleBeforeUnload);
+			window.removeEventListener('pagehide', handlePageHide);
+			document.removeEventListener('visibilitychange', handleVisibilityChange);
 		};
 	});
 
@@ -226,42 +257,157 @@
 	let trashedNotes = $derived(
 		notes.filter((n) => Boolean(n.deletedAt)).sort((a, b) => (b.deletedAt ?? 0) - (a.deletedAt ?? 0))
 	);
-	let folderNoteCounts = $derived(
-		computeFolderNoteCounts(folders, activeNotes, descendantsByFolder)
-	);
 	let selectedNote = $derived(notes.find((n) => n.id === selectedNoteId) ?? null);
+	let isSelectedNoteLoading = $derived(
+		Boolean(
+			selectedNote &&
+				selectedNote.contentLoaded === false &&
+				failedLoadNoteId !== selectedNote.id
+		)
+	);
+	let isSelectedNoteLoadError = $derived(
+		Boolean(
+			selectedNote &&
+				selectedNote.contentLoaded === false &&
+				failedLoadNoteId === selectedNote.id
+		)
+	);
 
-	async function flushPendingSave() {
+	$effect(() => {
+		const id = selectedNote?.id ?? null;
+		const needsLoad = selectedNote?.contentLoaded === false;
+		if (!id || !needsLoad) return;
+		untrack(() => {
+			if (failedLoadNoteId === id) return;
+			loadingNoteId = id;
+			void ensureNoteContentLoaded(id).finally(() => {
+				if (loadingNoteId === id) loadingNoteId = null;
+			});
+		});
+	});
+
+	async function ensureNoteContentLoaded(noteId: string, forceRetry = false): Promise<void> {
+		const existing = notes.find((n) => n.id === noteId);
+		if (!existing || existing.contentLoaded !== false) return;
+
+		if (forceRetry && failedLoadNoteId === noteId) {
+			failedLoadNoteId = null;
+		}
+
+		let req = prefetchPromises.get(noteId);
+		if (!req) {
+			req = fetchNoteApi(noteId)
+				.catch(() => null)
+				.finally(() => {
+					prefetchPromises.delete(noteId);
+				});
+			prefetchPromises.set(noteId, req);
+		}
+
+		const fetched = await req;
+		if (!fetched) {
+			if (selectedNoteId === noteId) {
+				failedLoadNoteId = noteId;
+			}
+			return;
+		}
+
+		if (failedLoadNoteId === noteId) {
+			failedLoadNoteId = null;
+		}
+
+		const target = notes.find((n) => n.id === noteId);
+		if (target && target.contentLoaded === false) {
+			target.content = fetched.content;
+			target.snippet = fetched.snippet;
+			target.contentLoaded = true;
+		}
+	}
+
+	function handleRetryLoadNote() {
+		if (!selectedNoteId) return;
+		const id = selectedNoteId;
+		loadingNoteId = id;
+		void ensureNoteContentLoaded(id, true).finally(() => {
+			if (loadingNoteId === id) loadingNoteId = null;
+		});
+	}
+
+	function handlePrefetchNote(noteId: string) {
+		void ensureNoteContentLoaded(noteId);
+	}
+
+	async function flushPendingSave(options?: { keepalive?: boolean }) {
 		if (saveTimer) {
 			clearTimeout(saveTimer);
 			saveTimer = null;
 		}
 		const noteId = pendingSaveNoteId;
 		if (!noteId) return;
-		pendingSaveNoteId = null;
 
 		const target = notes.find((n) => n.id === noteId);
-		if (!target || target.deletedAt) return;
-
-		saveState = 'saving';
-		try {
-			const updated = await patchNoteApi(noteId, {
-				title: target.title,
-				content: target.content
-			});
-			if (!updated) throw new Error('Save failed');
-			if (pendingSaveNoteId !== noteId) {
-				notes = notes.map((n) =>
-					n.id === noteId ? { ...n, updatedAt: updated.updatedAt } : n
-				);
-				saveState = 'saved';
-			}
-		} catch {
-			saveState = 'error';
+		if (!target || target.deletedAt || target.contentLoaded === false) {
+			pendingSaveNoteId = null;
+			return;
 		}
+
+		pendingSaveNoteId = null;
+		const version = saveVersionByNote.get(noteId) ?? 0;
+		const payload = { title: target.title, content: target.content };
+		saveState = 'saving';
+
+		// Keepalive flush on tab close/hide must fire synchronously without awaiting prior promises
+		if (options?.keepalive) {
+			try {
+				await patchNoteApi(noteId, payload, { keepalive: true });
+			} catch {
+				// best-effort unload save
+			}
+			return;
+		}
+
+		const previous = inFlightSaveByNote.get(noteId) ?? Promise.resolve();
+		const run = previous
+			.catch(() => {})
+			.then(async () => {
+				const latestVersion = saveVersionByNote.get(noteId) ?? 0;
+				// If a newer edit superseded this queued save, let the newer save handle it
+				if (latestVersion !== version && pendingSaveNoteId === noteId) return;
+
+				try {
+					const updated = await patchNoteApi(noteId, payload);
+					if (!updated) throw new Error('Save failed');
+
+					const current = notes.find((n) => n.id === noteId);
+					if (current) {
+						current.updatedAt = updated.updatedAt;
+						current.snippet = updated.snippet;
+					}
+					if ((saveVersionByNote.get(noteId) ?? 0) === version) {
+						saveState = 'saved';
+					}
+				} catch {
+					// Preserve pendingSaveNoteId so Cmd+S / note-switch can retry the failed save
+					if (!pendingSaveNoteId) {
+						pendingSaveNoteId = noteId;
+					}
+					saveState = 'error';
+				}
+			});
+
+		inFlightSaveByNote.set(noteId, run);
+		run.finally(() => {
+			if (inFlightSaveByNote.get(noteId) === run) {
+				inFlightSaveByNote.delete(noteId);
+			}
+		});
+
+		await run;
 	}
 
 	function scheduleSave(noteId: string) {
+		const nextVersion = (saveVersionByNote.get(noteId) ?? 0) + 1;
+		saveVersionByNote.set(noteId, nextVersion);
 		pendingSaveNoteId = noteId;
 		saveState = 'saving';
 		if (saveTimer) clearTimeout(saveTimer);
@@ -270,7 +416,7 @@
 
 	async function handleSelectNote(noteId: string) {
 		if (pendingSaveNoteId && pendingSaveNoteId !== noteId) {
-			await flushPendingSave();
+			void flushPendingSave();
 		}
 		selectedNoteId = noteId;
 		const target = notes.find((n) => n.id === noteId);
@@ -279,6 +425,17 @@
 			expandedIds = addFolderAncestors(expandedIds, folders, target.folderId);
 		}
 		mobileSidebarOpen = false;
+
+		if (target && target.contentLoaded === false) {
+			loadingNoteId = noteId;
+			try {
+				await ensureNoteContentLoaded(noteId, true);
+			} finally {
+				if (loadingNoteId === noteId) {
+					loadingNoteId = null;
+				}
+			}
+		}
 	}
 
 	function handleToggleExpand(folderId: string) {
@@ -364,17 +521,15 @@
 	}
 
 	function handleTitleChange(title: string) {
-		if (!selectedNote || selectedNote.deletedAt) return;
-		const id = selectedNote.id;
-		notes = notes.map((n) => (n.id === id ? { ...n, title, updatedAt: Date.now() } : n));
-		scheduleSave(id);
+		if (!selectedNote || selectedNote.deletedAt || selectedNote.contentLoaded === false) return;
+		selectedNote.title = title;
+		scheduleSave(selectedNote.id);
 	}
 
 	function handleContentChange(content: string) {
-		if (!selectedNote || selectedNote.deletedAt) return;
-		const id = selectedNote.id;
-		notes = notes.map((n) => (n.id === id ? { ...n, content, updatedAt: Date.now() } : n));
-		scheduleSave(id);
+		if (!selectedNote || selectedNote.deletedAt || selectedNote.contentLoaded === false) return;
+		selectedNote.content = content;
+		scheduleSave(selectedNote.id);
 	}
 
 	async function handleTogglePin(target: NoteDTO) {
@@ -531,7 +686,6 @@
 		{folders}
 		{activeNotes}
 		{trashedNotes}
-		{folderNoteCounts}
 		{activeFolderId}
 		{selectedNoteId}
 		{expandedIds}
@@ -543,6 +697,7 @@
 		onOpenSearch={openSearchModal}
 		onToggleExpand={handleToggleExpand}
 		onSelectNote={handleSelectNote}
+		onPrefetchNote={handlePrefetchNote}
 		onCreateNote={handleCreateNote}
 		onCreateFolder={handleCreateFolder}
 		onRenameFolder={handleRenameFolder}
@@ -572,20 +727,16 @@
 </svelte:head>
 
 <div class="relative flex h-dvh w-screen overflow-hidden bg-[var(--notes-editor)] text-[var(--notes-text)]">
-	{#if !workspaceReady}
-		<WorkspaceLoading />
-	{:else}
-		<!-- Single Unified Desktop Sidebar (smooth animated collapse/expand) -->
-		<div
-			class="hidden h-full shrink-0 overflow-hidden transition-[width,opacity] duration-250 ease-[cubic-bezier(0.22,1,0.36,1)] md:block {sidebarOpen
-				? 'w-72 opacity-100 lg:w-80'
-				: 'pointer-events-none w-0 opacity-0'}"
-			aria-hidden={!sidebarOpen}
-		>
-			{@render sidebarView({})}
-		</div>
-
-		{#if !sidebarOpen}
+	<!-- Single Mounted Sidebar Instance (Docked Desktop, Hover-Peek Desktop, or Mobile Drawer) -->
+	{#if isDesktop}
+		{#if sidebarOpen}
+			<div
+				transition:fly={{ x: -24, duration: 180, easing: cubicOut }}
+				class="hidden h-full w-72 shrink-0 overflow-hidden md:block lg:w-80"
+			>
+				{@render sidebarView({})}
+			</div>
+		{:else}
 			<!-- Invisible left-edge hover trigger when sidebar is closed -->
 			<div
 				onmouseenter={openSidebarPeek}
@@ -593,82 +744,84 @@
 				aria-hidden="true"
 			></div>
 
-			<!-- Floating hover-to-peek sidebar -->
-			<!-- svelte-ignore a11y_no_static_element_interactions -->
-			<div
-				bind:this={peekContainerEl}
-				onmouseenter={openSidebarPeek}
-				onmouseleave={scheduleCloseSidebarPeek}
-				onfocusout={(e) => {
-					const nextFocused = e.relatedTarget as Node | null;
-					if (
-						sidebarPeek &&
-						peekContainerEl &&
-						!peekContainerEl.matches(':hover') &&
-						(!nextFocused || !peekContainerEl.contains(nextFocused))
-					) {
-						scheduleCloseSidebarPeek();
-					}
-				}}
-				class="fixed top-[calc(0.5rem+env(safe-area-inset-top))] bottom-[calc(0.5rem+env(safe-area-inset-bottom))] left-[calc(0.5rem+env(safe-area-inset-left))] z-40 hidden overflow-hidden rounded-2xl border border-[var(--notes-border)] bg-[var(--notes-sidebar)] shadow-2xl shadow-black/15 transition-[transform,opacity] duration-250 ease-[cubic-bezier(0.22,1,0.36,1)] md:block dark:shadow-black/50 {sidebarPeek
-					? 'translate-x-0 opacity-100'
-					: 'pointer-events-none -translate-x-[calc(100%+16px)] opacity-0'}"
-			>
-				{@render sidebarView({ safeArea: false })}
-			</div>
+			{#if sidebarPeek}
+				<!-- Floating hover-to-peek sidebar -->
+				<!-- svelte-ignore a11y_no_static_element_interactions -->
+				<div
+					bind:this={peekContainerEl}
+					transition:fly={{ x: -24, duration: 180, easing: cubicOut }}
+					onmouseenter={openSidebarPeek}
+					onmouseleave={scheduleCloseSidebarPeek}
+					onfocusout={(e) => {
+						const nextFocused = e.relatedTarget as Node | null;
+						if (
+							sidebarPeek &&
+							peekContainerEl &&
+							!peekContainerEl.matches(':hover') &&
+							(!nextFocused || !peekContainerEl.contains(nextFocused))
+						) {
+							scheduleCloseSidebarPeek();
+						}
+					}}
+					class="fixed top-[calc(0.5rem+env(safe-area-inset-top))] bottom-[calc(0.5rem+env(safe-area-inset-bottom))] left-[calc(0.5rem+env(safe-area-inset-left))] z-40 hidden overflow-hidden rounded-2xl border border-[var(--notes-border)] bg-[var(--notes-sidebar)] shadow-2xl shadow-black/15 md:block dark:shadow-black/50"
+				>
+					{@render sidebarView({ safeArea: false })}
+				</div>
+			{/if}
 		{/if}
-
+	{:else if mobileSidebarOpen}
 		<!-- Mobile Full-Screen Sidebar View (slides in from left and glides back left on close) -->
-		{#if mobileSidebarOpen}
-			<div
-				transition:fade={{ duration: 220, easing: cubicOut }}
-				class="fixed inset-0 z-40 bg-black/30 md:hidden dark:bg-black/50"
-				aria-hidden="true"
-			></div>
-			<div
-				in:fly={{ x: '-100%', opacity: 1, duration: 280, easing: cubicOut }}
-				out:fly={{ x: '-100%', opacity: 1, duration: 240, easing: cubicOut }}
-				class="fixed inset-0 z-40 flex h-dvh w-screen flex-col bg-[var(--notes-sidebar)] shadow-2xl shadow-black/25 will-change-transform md:hidden dark:shadow-black/60"
-				role="dialog"
-				aria-modal="true"
-				aria-label="Folders and notes"
-				tabindex="-1"
-			>
-				{@render sidebarView({ fullWidth: true, onClose: () => (mobileSidebarOpen = false) })}
-			</div>
-		{/if}
-
-		<!-- Main Note Editor / Live Preview Pane -->
-		<div class="flex h-full min-w-0 flex-1">
-			<MarkdownEditor
-				bind:this={markdownEditorRef}
-				note={selectedNote}
-				{folders}
-				mode={editorMode}
-				{saveState}
-				{sidebarOpen}
-				{vimEnabled}
-				onToggleSidebar={toggleDesktopSidebar}
-				onOpenMobileSidebar={() => (mobileSidebarOpen = true)}
-				onModeChange={handleModeChange}
-				onTitleChange={handleTitleChange}
-				onContentChange={handleContentChange}
-				onSaveNow={() => {
-					void flushPendingSave();
-					showToast('Saved');
-				}}
-				onMoveFolder={(folderId) => selectedNote && void handleMoveNoteToFolder(selectedNote, folderId)}
-				onTogglePin={() => selectedNote && handleTogglePin(selectedNote)}
-				onDelete={() => selectedNote && handleSoftDeleteNote(selectedNote)}
-				onRestore={() => selectedNote && handleRestoreNote(selectedNote)}
-				onPermanentDelete={() => selectedNote && handleRequestPermanentDelete(selectedNote)}
-				onCreateNote={() => handleCreateNote(activeFolderId)}
-				onNotify={(message, duration) =>
-					showToast(message, undefined, duration ? Math.min(Math.max(duration, 1400), 2800) : 2000)
-				}
-			/>
+		<div
+			transition:fade={{ duration: 220, easing: cubicOut }}
+			class="fixed inset-0 z-40 bg-black/30 md:hidden dark:bg-black/50"
+			aria-hidden="true"
+		></div>
+		<div
+			in:fly={{ x: '-100%', opacity: 1, duration: 280, easing: cubicOut }}
+			out:fly={{ x: '-100%', opacity: 1, duration: 240, easing: cubicOut }}
+			class="fixed inset-0 z-40 flex h-dvh w-screen flex-col bg-[var(--notes-sidebar)] shadow-2xl shadow-black/25 will-change-transform md:hidden dark:shadow-black/60"
+			role="dialog"
+			aria-modal="true"
+			aria-label="Folders and notes"
+			tabindex="-1"
+		>
+			{@render sidebarView({ fullWidth: true, onClose: () => (mobileSidebarOpen = false) })}
 		</div>
 	{/if}
+
+	<!-- Main Note Editor / Live Preview Pane -->
+	<div class="flex h-full min-w-0 flex-1">
+		<MarkdownEditor
+			bind:this={markdownEditorRef}
+			note={selectedNote}
+			noteLoading={isSelectedNoteLoading}
+			noteLoadError={isSelectedNoteLoadError}
+			{folders}
+			mode={editorMode}
+			{saveState}
+			{sidebarOpen}
+			{vimEnabled}
+			onToggleSidebar={toggleDesktopSidebar}
+			onOpenMobileSidebar={() => (mobileSidebarOpen = true)}
+			onModeChange={handleModeChange}
+			onTitleChange={handleTitleChange}
+			onContentChange={handleContentChange}
+			onRetryLoad={handleRetryLoadNote}
+			onSaveNow={() => {
+				void flushPendingSave();
+				showToast('Saved');
+			}}
+			onMoveFolder={(folderId) => selectedNote && void handleMoveNoteToFolder(selectedNote, folderId)}
+			onTogglePin={() => selectedNote && handleTogglePin(selectedNote)}
+			onDelete={() => selectedNote && handleSoftDeleteNote(selectedNote)}
+			onRestore={() => selectedNote && handleRestoreNote(selectedNote)}
+			onPermanentDelete={() => selectedNote && handleRequestPermanentDelete(selectedNote)}
+			onCreateNote={() => handleCreateNote(activeFolderId)}
+			onNotify={(message, duration) =>
+				showToast(message, undefined, duration ? Math.min(Math.max(duration, 1400), 2800) : 2000)
+			}
+		/>
+	</div>
 </div>
 
 <!-- Centered Cmd+K Quick Search Modal -->

@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { tick } from 'svelte';
 	import { fade, scale } from 'svelte/transition';
 	import { cubicOut } from 'svelte/easing';
 
@@ -17,19 +18,46 @@
 
 	let { modal, onClose }: Props = $props();
 	let busy = $state(false);
+	let cancelBtnEl: HTMLButtonElement | undefined = $state();
+
+	$effect(() => {
+		if (modal) {
+			void tick().then(() => {
+				cancelBtnEl?.focus();
+			});
+		}
+	});
 </script>
+
+<svelte:window
+	onkeydown={(e) => {
+		if (modal && !busy && e.key === 'Escape') {
+			e.preventDefault();
+			onClose();
+		}
+	}}
+/>
 
 {#if modal}
 	<div
 		transition:fade={{ duration: 150 }}
-		class="fixed inset-0 z-50 flex items-center justify-center bg-black/45 p-4 backdrop-blur-[2px]"
+		class="fixed inset-0 z-50 flex items-center justify-center p-4"
 		role="dialog"
 		aria-modal="true"
 		aria-labelledby="confirm-dialog-title"
+		tabindex="-1"
 	>
+		<button
+			type="button"
+			disabled={busy}
+			onclick={onClose}
+			aria-label="Close confirmation dialog"
+			tabindex="-1"
+			class="fixed inset-0 bg-black/45 backdrop-blur-[2px]"
+		></button>
 		<div
 			transition:scale={{ start: 0.95, duration: 180, easing: cubicOut }}
-			class="w-full max-w-sm rounded-2xl border border-[var(--notes-border)] bg-[var(--notes-editor)] p-5 shadow-2xl"
+			class="relative z-10 w-full max-w-sm rounded-2xl border border-[var(--notes-border)] bg-[var(--notes-editor)] p-5 shadow-2xl"
 		>
 			<h3 id="confirm-dialog-title" class="text-lg font-semibold text-[var(--notes-text)]">
 				{modal.title}
@@ -39,6 +67,7 @@
 			</p>
 			<div class="mt-5 flex justify-end gap-2">
 				<button
+					bind:this={cancelBtnEl}
 					type="button"
 					disabled={busy}
 					onclick={onClose}

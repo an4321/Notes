@@ -415,21 +415,28 @@ export const livePreviewPlugin = ViewPlugin.fromClass(
 	}
 );
 
-function buildTextSelectionDecorations(state: EditorState): DecorationSet {
-	const items: Range<Decoration>[] = [];
+function buildTextSelectionDecorations(view: EditorView): DecorationSet {
+	const state = view.state;
 	const doc = state.doc;
+	const items: Range<Decoration>[] = [];
 	const mark = Decoration.mark({ class: 'cm-text-selection' });
 
 	for (const range of state.selection.ranges) {
 		if (range.empty) continue;
-		const startLine = doc.lineAt(range.from).number;
-		const endLine = doc.lineAt(range.to).number;
-		for (let ln = startLine; ln <= endLine; ln++) {
-			const line = doc.line(ln);
-			const segFrom = Math.max(range.from, line.from);
-			const segTo = Math.min(range.to, line.to);
-			if (segFrom < segTo) {
-				items.push(mark.range(segFrom, segTo));
+		for (const visible of view.visibleRanges) {
+			const clampedFrom = Math.max(range.from, visible.from);
+			const clampedTo = Math.min(range.to, visible.to);
+			if (clampedFrom >= clampedTo) continue;
+
+			const startLine = doc.lineAt(clampedFrom).number;
+			const endLine = doc.lineAt(clampedTo).number;
+			for (let ln = startLine; ln <= endLine; ln++) {
+				const line = doc.line(ln);
+				const segFrom = Math.max(clampedFrom, line.from);
+				const segTo = Math.min(clampedTo, line.to);
+				if (segFrom < segTo) {
+					items.push(mark.range(segFrom, segTo));
+				}
 			}
 		}
 	}
@@ -443,12 +450,12 @@ export const textSelectionPlugin = ViewPlugin.fromClass(
 		decorations: DecorationSet;
 
 		constructor(view: EditorView) {
-			this.decorations = buildTextSelectionDecorations(view.state);
+			this.decorations = buildTextSelectionDecorations(view);
 		}
 
 		update(update: ViewUpdate) {
-			if (update.docChanged || update.selectionSet) {
-				this.decorations = buildTextSelectionDecorations(update.state);
+			if (update.docChanged || update.selectionSet || update.viewportChanged) {
+				this.decorations = buildTextSelectionDecorations(update.view);
 			}
 		}
 	},

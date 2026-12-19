@@ -13,6 +13,8 @@
 
 	interface Props {
 		note: NoteDTO | null;
+		noteLoading?: boolean;
+		noteLoadError?: boolean;
 		folders: FolderDTO[];
 		mode: EditorMode;
 		saveState: 'saved' | 'saving' | 'error';
@@ -23,6 +25,7 @@
 		onModeChange: (mode: EditorMode) => void;
 		onTitleChange: (title: string) => void;
 		onContentChange: (content: string) => void;
+		onRetryLoad?: () => void;
 		onSaveNow: () => void;
 		onMoveFolder: (folderId: string) => void;
 		onTogglePin: () => void;
@@ -35,6 +38,8 @@
 
 	let {
 		note,
+		noteLoading = false,
+		noteLoadError = false,
 		folders,
 		mode,
 		saveState,
@@ -45,6 +50,7 @@
 		onModeChange,
 		onTitleChange,
 		onContentChange,
+		onRetryLoad,
 		onSaveNow,
 		onMoveFolder,
 		onTogglePin,
@@ -71,9 +77,36 @@
 
 	let isTrashed = $derived(Boolean(note?.deletedAt));
 	let isViewMode = $derived(mode === 'view');
-	let stats = $derived(note ? countWords(note.title, note.content) : { words: 0, chars: 0 });
-	let trashedHtml = $derived(note && isTrashed ? renderMarkdown(note.content) : '');
+	let stats = $state(untrack(() => (note ? countWords(note.title, note.content) : { words: 0, chars: 0 })));
+	let lastStatsNoteId: string | null = untrack(() => note?.id ?? null);
+	let trashedHtml = $derived(note && isTrashed && !noteLoading ? renderMarkdown(note.content) : '');
 	let vimBadge = $derived(getVimBadge(vimStatus));
+
+	// Debounce word counting during rapid typing; update immediately on note switch or load finish
+	$effect(() => {
+		const id = note?.id ?? null;
+		const title = note?.title ?? '';
+		const content = note?.content ?? '';
+		const loading = noteLoading;
+
+		if (!id || loading) {
+			stats = { words: 0, chars: 0 };
+			lastStatsNoteId = null;
+			return;
+		}
+
+		if (id !== lastStatsNoteId) {
+			lastStatsNoteId = id;
+			stats = countWords(title, content);
+			return;
+		}
+
+		const timer = setTimeout(() => {
+			stats = countWords(title, content);
+		}, 220);
+
+		return () => clearTimeout(timer);
+	});
 
 	let currentFolderName = $derived.by(() => {
 		if (!note) return '';
@@ -174,11 +207,11 @@
 		titleInputEl?.focus();
 	}
 
-	async function enterEditAtBlock(blockRaw: string) {
+	async function enterEditAtBlock(startLine: number) {
 		if (isTrashed) return;
 		onModeChange('edit');
 		await tick();
-		cmEditorRef?.focus({ searchRaw: blockRaw }, { center: true });
+		cmEditorRef?.focus({ line: startLine }, { center: true });
 	}
 
 	async function enterEditAtBottom() {
@@ -323,9 +356,36 @@
 				<h1 class="mb-5 text-[1.65rem] leading-tight font-bold tracking-tight text-[var(--notes-text)] md:text-[1.95rem]">
 					{note.title.trim() || 'Untitled Note'}
 				</h1>
-				<div class="notes-markdown opacity-85">
-					{@html trashedHtml}
-				</div>
+				{#if noteLoading}
+					<div
+						role="status"
+						aria-label="Loading note content"
+						class="flex flex-col items-center justify-center gap-3 py-14 text-sm text-[var(--notes-text-muted)] select-none"
+					>
+						<span
+							class="h-5 w-5 animate-spin rounded-full border-2 border-[var(--notes-border)] border-t-[var(--notes-accent)]"
+							aria-hidden="true"
+						></span>
+						<span>Loading note…</span>
+					</div>
+				{:else if noteLoadError}
+					<div class="flex flex-col items-center justify-center gap-3 py-14 text-center text-sm text-[var(--notes-text-secondary)]">
+						<span>Could not load note content.</span>
+						{#if onRetryLoad}
+							<button
+								type="button"
+								onclick={onRetryLoad}
+								class="rounded-lg bg-[var(--notes-accent)] px-3.5 py-1.5 text-xs font-semibold text-white transition hover:bg-[var(--notes-accent-hover)] dark:text-[#1c1c1e]"
+							>
+								Retry
+							</button>
+						{/if}
+					</div>
+				{:else}
+					<div class="notes-markdown opacity-85">
+						{@html trashedHtml}
+					</div>
+				{/if}
 			</div>
 		</div>
 	{:else}
@@ -337,15 +397,26 @@
 					class="mb-4 flex flex-wrap items-center justify-center gap-2 text-xs text-[var(--notes-text-muted)] md:text-[13px]"
 				>
 					<span>{formatFullDate(note.updatedAt)}</span>
-					<span>·</span>
-					<span>{stats.words} {stats.words === 1 ? 'word' : 'words'}</span>
+					{#if !noteLoading && !noteLoadError}
+						<span>·</span>
+						<span>{stats.words} {stats.words === 1 ? 'word' : 'words'}</span>
+					{/if}
 					<span>·</span>
 					<span class="inline-flex items-center gap-1">
-						{#if saveState === 'saving'}
+						{#if noteLoading}
+							<span class="h-1.5 w-1.5 animate-pulse rounded-full bg-[var(--notes-accent)]"></span>
+							Loading…
+						{:else if saveState === 'saving'}
 							<span class="h-1.5 w-1.5 animate-pulse rounded-full bg-[var(--notes-accent)]"></span>
 							Saving…
 						{:else if saveState === 'error'}
-							<span class="text-[var(--notes-danger)]">Save failed</span>
+							<button
+								type="button"
+								onclick={onSaveNow}
+								class="text-[var(--notes-danger)] hover:underline"
+							>
+								Save failed — Retry
+							</button>
 						{:else}
 							Saved
 						{/if}
@@ -381,14 +452,39 @@
 					/>
 				{/if}
 
-				{#if isViewMode}
+				{#if noteLoading}
+					<div
+						role="status"
+						aria-label="Loading note content"
+						class="flex flex-1 flex-col items-center justify-center gap-3 py-16 text-sm text-[var(--notes-text-muted)] select-none"
+					>
+						<span
+							class="h-5 w-5 animate-spin rounded-full border-2 border-[var(--notes-border)] border-t-[var(--notes-accent)]"
+							aria-hidden="true"
+						></span>
+						<span>Loading note…</span>
+					</div>
+				{:else if noteLoadError}
+					<div class="flex flex-1 flex-col items-center justify-center gap-3 py-16 text-center text-sm text-[var(--notes-text-secondary)]">
+						<span>Could not load note content.</span>
+						{#if onRetryLoad}
+							<button
+								type="button"
+								onclick={onRetryLoad}
+								class="rounded-lg bg-[var(--notes-accent)] px-3.5 py-1.5 text-xs font-semibold text-white transition hover:bg-[var(--notes-accent-hover)] dark:text-[#1c1c1e]"
+							>
+								Retry
+							</button>
+						{/if}
+					</div>
+				{:else if isViewMode}
 					<NoteViewMode
 						content={note.content}
 						{isTrashed}
 						{collapsedHeadingIndices}
 						onToggleHeadingCollapse={toggleViewHeadingCollapse}
 						{onContentChange}
-						onEnterEditAtBlock={(raw) => void enterEditAtBlock(raw)}
+						onEnterEditAtBlock={(startLine) => void enterEditAtBlock(startLine)}
 						onEnterEditAtBottom={() => void enterEditAtBottom()}
 					/>
 				{:else}

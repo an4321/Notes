@@ -26,7 +26,6 @@
 		folders: FolderDTO[];
 		activeNotes: NoteDTO[];
 		trashedNotes: NoteDTO[];
-		folderNoteCounts: Map<string, number>;
 		activeFolderId: string | null;
 		selectedNoteId: string | null;
 		expandedIds: Set<string>;
@@ -38,6 +37,7 @@
 		onOpenSearch: () => void;
 		onToggleExpand: (folderId: string) => void;
 		onSelectNote: (noteId: string) => void;
+		onPrefetchNote?: (noteId: string) => void;
 		onCreateNote: (folderId?: string | null) => void;
 		onCreateFolder: (name: string, parentId: string | null) => Promise<void>;
 		onRenameFolder: (folderId: string, newName: string) => Promise<void>;
@@ -58,7 +58,6 @@
 		folders,
 		activeNotes,
 		trashedNotes,
-		folderNoteCounts,
 		activeFolderId,
 		selectedNoteId,
 		expandedIds,
@@ -70,6 +69,7 @@
 		onOpenSearch,
 		onToggleExpand,
 		onSelectNote,
+		onPrefetchNote,
 		onCreateNote,
 		onCreateFolder,
 		onRenameFolder,
@@ -437,7 +437,6 @@
 						{folder}
 						{childrenMap}
 						{notesByFolderMap}
-						noteCountMap={folderNoteCounts}
 						{activeFolderId}
 						{selectedNoteId}
 						{expandedIds}
@@ -445,6 +444,7 @@
 						{renamingFolderId}
 						{onToggleExpand}
 						{onSelectNote}
+						{onPrefetchNote}
 						onStartRename={(folderId) => (renamingFolderId = folderId)}
 						onCancelRename={() => (renamingFolderId = null)}
 						onRename={onRenameFolder}
@@ -510,6 +510,8 @@
 									<button
 										type="button"
 										onclick={() => onSelectNote(item.id)}
+										onmouseenter={() => onPrefetchNote?.(item.id)}
+										onfocus={() => onPrefetchNote?.(item.id)}
 										class="min-w-0 flex-1 text-left"
 									>
 										<div class="truncate text-[17px] text-[var(--notes-text)] md:text-sm">

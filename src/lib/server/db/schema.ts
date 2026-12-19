@@ -4,6 +4,7 @@ import {
 	integer,
 	sqliteTable,
 	text,
+	uniqueIndex,
 	type AnySQLiteColumn
 } from 'drizzle-orm/sqlite-core';
 import { user } from './auth.schema';
@@ -33,7 +34,10 @@ export const folder = sqliteTable(
 	},
 	(table) => [
 		index('folder_userId_idx').on(table.userId),
-		index('folder_parentId_idx').on(table.parentId)
+		index('folder_parentId_idx').on(table.parentId),
+		uniqueIndex('folder_userId_default_uidx')
+			.on(table.userId)
+			.where(sql`${table.isDefault} = 1`)
 	]
 );
 
@@ -62,7 +66,9 @@ export const note = sqliteTable(
 	(table) => [
 		index('note_userId_idx').on(table.userId),
 		index('note_folderId_idx').on(table.folderId),
-		index('note_deletedAt_idx').on(table.deletedAt)
+		index('note_deletedAt_idx').on(table.deletedAt),
+		index('note_userId_deletedAt_idx').on(table.userId, table.deletedAt),
+		index('note_userId_pinned_updated_idx').on(table.userId, table.isPinned, table.updatedAt)
 	]
 );
 

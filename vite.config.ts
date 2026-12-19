@@ -4,6 +4,11 @@ import { sveltekit } from '@sveltejs/kit/vite';
 import { defineConfig } from 'vite';
 
 export default defineConfig({
+	server: {
+		watch: {
+			ignored: ['**/*.db', '**/*.db-wal', '**/*.db-shm', '**/*.db-journal']
+		}
+	},
 	plugins: [
 		tailwindcss(),
 		sveltekit({

@@ -25,7 +25,7 @@ export interface HeadingInfo {
 	hasContent: boolean;
 }
 
-/** Parse ATX headings while skipping lines inside fenced code blocks. */
+/** Parse ATX headings in O(lines) while skipping lines inside fenced code blocks. */
 export function scanDocumentHeadings(doc: EditorState['doc']): HeadingInfo[] {
 	const rawHeadings: Array<{
 		level: number;
@@ -34,10 +34,18 @@ export function scanDocumentHeadings(doc: EditorState['doc']): HeadingInfo[] {
 		lineTo: number;
 	}> = [];
 
+	const lastNonEmptyUpTo = new Int32Array(doc.lines + 1);
+	let lastNonEmpty = 0;
 	let inFence = false;
+
 	for (let ln = 1; ln <= doc.lines; ln++) {
 		const line = doc.line(ln);
 		const text = line.text;
+		if (text.trim().length > 0) {
+			lastNonEmpty = ln;
+		}
+		lastNonEmptyUpTo[ln] = lastNonEmpty;
+
 		if (/^```/.test(text.trimStart())) {
 			inFence = !inFence;
 			continue;
@@ -55,24 +63,26 @@ export function scanDocumentHeadings(doc: EditorState['doc']): HeadingInfo[] {
 		}
 	}
 
+	// Compute section end line for each heading in O(headings) using a monotonic stack
+	const count = rawHeadings.length;
+	const endLines = new Int32Array(count);
+	const stack: number[] = [];
+
+	for (let i = 0; i < count; i++) {
+		const level = rawHeadings[i].level;
+		while (stack.length > 0 && rawHeadings[stack[stack.length - 1]].level >= level) {
+			const prevIdx = stack.pop()!;
+			endLines[prevIdx] = rawHeadings[i].lineNumber - 1;
+		}
+		stack.push(i);
+	}
+	while (stack.length > 0) {
+		endLines[stack.pop()!] = doc.lines;
+	}
+
 	return rawHeadings.map((h, idx) => {
-		let endLineNum = doc.lines;
-		for (let j = idx + 1; j < rawHeadings.length; j++) {
-			if (rawHeadings[j].level <= h.level) {
-				endLineNum = rawHeadings[j].lineNumber - 1;
-				break;
-			}
-		}
-
-		// Trim trailing blank lines from the collapsed section so spacing before next heading stays clean
-		let lastNonEmptyLine = h.lineNumber;
-		for (let ln = h.lineNumber + 1; ln <= endLineNum; ln++) {
-			if (doc.line(ln).text.trim().length > 0) {
-				lastNonEmptyLine = ln;
-			}
-		}
-
-		const hasContent = lastNonEmptyLine > h.lineNumber;
+		const endLineNum = endLines[idx];
+		const hasContent = lastNonEmptyUpTo[endLineNum] > h.lineNumber;
 		const sectionEnd = hasContent ? doc.line(endLineNum).to : h.lineTo;
 
 		return {
@@ -85,6 +95,14 @@ export function scanDocumentHeadings(doc: EditorState['doc']): HeadingInfo[] {
 			hasContent
 		};
 	});
+}
+
+function indexHeadingsByLineFrom(headings: HeadingInfo[]): Map<number, HeadingInfo> {
+	const map = new Map<number, HeadingInfo>();
+	for (const h of headings) {
+		map.set(h.lineFrom, h);
+	}
+	return map;
 }
 
 export const setCollapsedHeadingsEffect = StateEffect.define<Set<number>>();
@@ -100,6 +118,7 @@ const headingToggleCallbackFacet = Facet.define<
 interface HeadingFoldState {
 	collapsedIndices: Set<number>;
 	headings: HeadingInfo[];
+	headingsByLineFrom: Map<number, HeadingInfo>;
 	decorations: DecorationSet;
 }
 
@@ -128,6 +147,7 @@ export const headingFoldField = StateField.define<HeadingFoldState>({
 		return {
 			collapsedIndices,
 			headings,
+			headingsByLineFrom: indexHeadingsByLineFrom(headings),
 			decorations: Decoration.none
 		};
 	},
@@ -152,6 +172,9 @@ export const headingFoldField = StateField.define<HeadingFoldState>({
 		}
 
 		const headings = tr.docChanged ? scanDocumentHeadings(tr.state.doc) : value.headings;
+		const headingsByLineFrom = tr.docChanged
+			? indexHeadingsByLineFrom(headings)
+			: value.headingsByLineFrom;
 
 		// If the user pressed Enter/typed right inside a collapsed section, auto-unfold that heading
 		if (tr.docChanged && collapsedIndices.size > 0) {
@@ -175,6 +198,7 @@ export const headingFoldField = StateField.define<HeadingFoldState>({
 		return {
 			collapsedIndices,
 			headings,
+			headingsByLineFrom,
 			decorations: buildFoldDecorations(headings, collapsedIndices)
 		};
 	},
@@ -226,7 +250,7 @@ export function headingFoldExtension(
 			class: 'cm-heading-fold-gutter',
 			lineMarker(view, line) {
 				const foldState = view.state.field(headingFoldField);
-				const heading = foldState.headings.find((h) => h.lineFrom === line.from);
+				const heading = foldState.headingsByLineFrom.get(line.from);
 				if (!heading || !heading.hasContent) return null;
 				return new HeadingFoldMarker(
 					heading.headingIndex,

@@ -13,10 +13,8 @@
 
 	interface Props {
 		folder: FolderDTO;
-		depth?: number;
 		childrenMap: Map<string | null, FolderDTO[]>;
 		notesByFolderMap: Map<string, NoteDTO[]>;
-		noteCountMap: Map<string, number>;
 		activeFolderId: string | null;
 		selectedNoteId: string | null;
 		expandedIds: Set<string>;
@@ -24,6 +22,7 @@
 		renamingFolderId: string | null;
 		onToggleExpand: (folderId: string) => void;
 		onSelectNote: (noteId: string) => void;
+		onPrefetchNote?: (noteId: string) => void;
 		onStartRename: (folderId: string) => void;
 		onCancelRename: () => void;
 		onRename: (folderId: string, newName: string) => Promise<void>;
@@ -33,10 +32,8 @@
 
 	let {
 		folder,
-		depth = 0,
 		childrenMap,
 		notesByFolderMap,
-		noteCountMap,
 		activeFolderId,
 		selectedNoteId,
 		expandedIds,
@@ -44,6 +41,7 @@
 		renamingFolderId,
 		onToggleExpand,
 		onSelectNote,
+		onPrefetchNote,
 		onStartRename,
 		onCancelRename,
 		onRename,
@@ -179,10 +177,8 @@
 			{#each children as child (child.id)}
 				<Self
 					folder={child}
-					depth={depth + 1}
 					{childrenMap}
 					{notesByFolderMap}
-					{noteCountMap}
 					{activeFolderId}
 					{selectedNoteId}
 					{expandedIds}
@@ -190,6 +186,7 @@
 					{renamingFolderId}
 					{onToggleExpand}
 					{onSelectNote}
+					{onPrefetchNote}
 					{onStartRename}
 					{onCancelRename}
 					{onRename}
@@ -210,6 +207,8 @@
 					<button
 						type="button"
 						onclick={() => onSelectNote(item.id)}
+						onmouseenter={() => onPrefetchNote?.(item.id)}
+						onfocus={() => onPrefetchNote?.(item.id)}
 						class="flex min-w-0 flex-1 items-center gap-3 text-left md:gap-2 {isNoteMenuOpen
 							? 'md:pr-7'
 							: 'md:group-focus-within:pr-7 md:group-hover:pr-7'}"

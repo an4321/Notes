@@ -7,12 +7,6 @@
 	let { children }: LayoutProps = $props();
 
 	onMount(() => {
-		const preventGestureZoom = (e: Event) => {
-			e.preventDefault();
-		};
-		document.addEventListener('gesturestart', preventGestureZoom, { passive: false });
-		document.addEventListener('gesturechange', preventGestureZoom, { passive: false });
-
 		const vv = window.visualViewport;
 		const updateViewport = () => {
 			if (!vv) return;
@@ -40,8 +34,6 @@
 		}
 
 		return () => {
-			document.removeEventListener('gesturestart', preventGestureZoom);
-			document.removeEventListener('gesturechange', preventGestureZoom);
 			if (vv) {
 				vv.removeEventListener('resize', updateViewport);
 				vv.removeEventListener('scroll', updateViewport);

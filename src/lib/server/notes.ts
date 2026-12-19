@@ -1,9 +1,12 @@
-import { and, asc, desc, eq, inArray, isNotNull, lt } from 'drizzle-orm';
+import { and, asc, desc, eq, inArray, isNotNull, isNull, lt, or, sql } from 'drizzle-orm';
 import { db } from '#lib/server/db/index.ts';
 import { folder, note } from '#lib/server/db/schema.ts';
+import { stripMarkdown } from '#lib/markdown.ts';
 import type { FolderDTO, NoteDTO } from '#lib/types.ts';
 
 const THIRTY_DAYS_MS = 30 * 24 * 60 * 60 * 1000;
+export const MAX_NOTE_CONTENT_LENGTH = 2_000_000;
+const SNIPPET_SOURCE_LENGTH = 360;
 
 export function serializeFolder(row: typeof folder.$inferSelect): FolderDTO {
 	return {
@@ -23,6 +26,35 @@ export function serializeNote(row: typeof note.$inferSelect): NoteDTO {
 		folderId: row.folderId,
 		title: row.title,
 		content: row.content,
+		snippet: stripMarkdown(row.content.slice(0, SNIPPET_SOURCE_LENGTH)),
+		contentLoaded: true,
+		isPinned: row.isPinned,
+		deletedAt: row.deletedAt ? row.deletedAt.getTime() : null,
+		createdAt: row.createdAt.getTime(),
+		updatedAt: row.updatedAt.getTime()
+	};
+}
+
+interface NoteSummaryRow {
+	id: string;
+	folderId: string | null;
+	title: string;
+	contentPreview: string;
+	isPinned: boolean;
+	deletedAt: Date | null;
+	createdAt: Date;
+	updatedAt: Date;
+}
+
+function serializeNoteSummary(row: NoteSummaryRow, fullContent?: string): NoteDTO {
+	const loaded = fullContent !== undefined;
+	return {
+		id: row.id,
+		folderId: row.folderId,
+		title: row.title,
+		content: loaded ? fullContent : '',
+		snippet: stripMarkdown((loaded ? fullContent : row.contentPreview).slice(0, SNIPPET_SOURCE_LENGTH)),
+		contentLoaded: loaded,
 		isPinned: row.isPinned,
 		deletedAt: row.deletedAt ? row.deletedAt.getTime() : null,
 		createdAt: row.createdAt.getTime(),
@@ -62,77 +94,102 @@ function greet(name: string) {
 Deleted notes stay safely in **Recently Deleted** for 30 days so you can recover them anytime.`;
 
 export async function ensureUserWorkspace(userId: string): Promise<FolderDTO> {
-	const existingFolders = await db
+	const [existingDefault] = await db
 		.select()
 		.from(folder)
-		.where(eq(folder.userId, userId))
-		.orderBy(asc(folder.sortOrder), asc(folder.createdAt));
+		.where(and(eq(folder.userId, userId), eq(folder.isDefault, true)))
+		.limit(1);
 
-	const defaultFolder = existingFolders.find((f) => f.isDefault);
-	if (defaultFolder) {
-		return serializeFolder(defaultFolder);
+	if (existingDefault) {
+		return serializeFolder(existingDefault);
 	}
 
-	// Brand-new account or missing default folder
-	const now = new Date();
-	const [createdDefault] = await db
-		.insert(folder)
-		.values({
-			userId,
-			name: 'Notes',
-			isDefault: true,
-			sortOrder: 0,
-			createdAt: now,
-			updatedAt: now
-		})
-		.returning();
+	try {
+		return await db.transaction(async (tx) => {
+			const existingFolders = await tx
+				.select()
+				.from(folder)
+				.where(eq(folder.userId, userId))
+				.orderBy(asc(folder.sortOrder), asc(folder.createdAt));
 
-	if (existingFolders.length === 0) {
-		const [personalFolder] = await db
-			.insert(folder)
-			.values({
-				userId,
-				name: 'Personal',
-				isDefault: false,
-				sortOrder: 1,
-				createdAt: new Date(now.getTime() + 1),
-				updatedAt: new Date(now.getTime() + 1)
-			})
-			.returning();
-
-		await db.insert(folder).values({
-			userId,
-			parentId: personalFolder.id,
-			name: 'Ideas',
-			isDefault: false,
-			sortOrder: 0,
-			createdAt: new Date(now.getTime() + 2),
-			updatedAt: new Date(now.getTime() + 2)
-		});
-
-		await db.insert(note).values([
-			{
-				userId,
-				folderId: createdDefault.id,
-				title: 'Welcome to Magpie Notes',
-				content: WELCOME_NOTE_CONTENT,
-				isPinned: true,
-				createdAt: now,
-				updatedAt: now
-			},
-			{
-				userId,
-				folderId: personalFolder.id,
-				title: 'Reading & Project Checklist',
-				content: `Keep track of books, side projects, and weekly goals here.\n\n### This Week\n- [ ] Outline Q1 milestones\n- [ ] Clean up bookmarks & references\n- [x] Set up Magpie Notes workspace\n\n### Notes\nAdd subfolders under **Personal** by hovering over any folder in the sidebar and clicking the **+** button.`,
-				isPinned: false,
-				createdAt: new Date(now.getTime() - 1000 * 60 * 45),
-				updatedAt: new Date(now.getTime() - 1000 * 60 * 45)
+			const defaultFolder = existingFolders.find((f) => f.isDefault);
+			if (defaultFolder) {
+				return serializeFolder(defaultFolder);
 			}
-		]);
-	}
 
-	return serializeFolder(createdDefault);
+			// Brand-new account or missing default folder
+			const now = new Date();
+			const [createdDefault] = await tx
+				.insert(folder)
+				.values({
+					userId,
+					name: 'Notes',
+					isDefault: true,
+					sortOrder: 0,
+					createdAt: now,
+					updatedAt: now
+				})
+				.returning();
+
+			if (existingFolders.length === 0) {
+				const [personalFolder] = await tx
+					.insert(folder)
+					.values({
+						userId,
+						name: 'Personal',
+						isDefault: false,
+						sortOrder: 1,
+						createdAt: new Date(now.getTime() + 1),
+						updatedAt: new Date(now.getTime() + 1)
+					})
+					.returning();
+
+				await tx.insert(folder).values({
+					userId,
+					parentId: personalFolder.id,
+					name: 'Ideas',
+					isDefault: false,
+					sortOrder: 0,
+					createdAt: new Date(now.getTime() + 2),
+					updatedAt: new Date(now.getTime() + 2)
+				});
+
+				await tx.insert(note).values([
+					{
+						userId,
+						folderId: createdDefault.id,
+						title: 'Welcome to Magpie Notes',
+						content: WELCOME_NOTE_CONTENT,
+						isPinned: true,
+						createdAt: now,
+						updatedAt: now
+					},
+					{
+						userId,
+						folderId: personalFolder.id,
+						title: 'Reading & Project Checklist',
+						content: `Keep track of books, side projects, and weekly goals here.\n\n### This Week\n- [ ] Outline Q1 milestones\n- [ ] Clean up bookmarks & references\n- [x] Set up Magpie Notes workspace\n\n### Notes\nAdd subfolders under **Personal** by hovering over any folder in the sidebar and clicking the **+** button.`,
+						isPinned: false,
+						createdAt: new Date(now.getTime() - 1000 * 60 * 45),
+						updatedAt: new Date(now.getTime() - 1000 * 60 * 45)
+					}
+				]);
+			}
+
+			return serializeFolder(createdDefault);
+		});
+	} catch (err) {
+		// Handle concurrent first-load unique-index race gracefully
+		const [racedDefault] = await db
+			.select()
+			.from(folder)
+			.where(and(eq(folder.userId, userId), eq(folder.isDefault, true)))
+			.limit(1);
+		if (racedDefault) {
+			return serializeFolder(racedDefault);
+		}
+		throw err;
+	}
 }
 
 export async function purgeExpiredTrash(userId: string): Promise<void> {
@@ -142,29 +199,142 @@ export async function purgeExpiredTrash(userId: string): Promise<void> {
 		.where(and(eq(note.userId, userId), isNotNull(note.deletedAt), lt(note.deletedAt, cutoff)));
 }
 
+function queryFolderRows(userId: string) {
+	return db
+		.select()
+		.from(folder)
+		.where(eq(folder.userId, userId))
+		.orderBy(desc(folder.isDefault), asc(folder.sortOrder), asc(folder.name));
+}
+
+function queryNoteSummaryRows(userId: string) {
+	return db
+		.select({
+			id: note.id,
+			folderId: note.folderId,
+			title: note.title,
+			contentPreview: sql<string>`substr(${note.content}, 1, ${SNIPPET_SOURCE_LENGTH})`,
+			isPinned: note.isPinned,
+			deletedAt: note.deletedAt,
+			createdAt: note.createdAt,
+			updatedAt: note.updatedAt
+		})
+		.from(note)
+		.where(eq(note.userId, userId))
+		.orderBy(desc(note.isPinned), desc(note.updatedAt));
+}
+
+export async function listUserFolders(userId: string): Promise<FolderDTO[]> {
+	let folders = await queryFolderRows(userId);
+	if (!folders.some((f) => f.isDefault)) {
+		await ensureUserWorkspace(userId);
+		folders = await queryFolderRows(userId);
+	}
+	return folders.map(serializeFolder);
+}
+
+export async function listUserNotes(userId: string): Promise<NoteDTO[]> {
+	const cutoffMs = Date.now() - THIRTY_DAYS_MS;
+	const rows = await db
+		.select()
+		.from(note)
+		.where(eq(note.userId, userId))
+		.orderBy(desc(note.isPinned), desc(note.updatedAt));
+
+	const hasExpired = rows.some((n) => n.deletedAt && n.deletedAt.getTime() < cutoffMs);
+	if (hasExpired) {
+		await purgeExpiredTrash(userId);
+	}
+
+	return rows
+		.filter((n) => !n.deletedAt || n.deletedAt.getTime() >= cutoffMs)
+		.map(serializeNote);
+}
+
+export async function getUserNote(userId: string, noteId: string): Promise<NoteDTO | null> {
+	const [row] = await db
+		.select()
+		.from(note)
+		.where(and(eq(note.id, noteId), eq(note.userId, userId)))
+		.limit(1);
+	return row ? serializeNote(row) : null;
+}
+
+export async function searchUserNotes(userId: string, rawQuery: string): Promise<NoteDTO[]> {
+	const q = rawQuery.trim();
+	if (!q) return [];
+	const escaped = q.replace(/[\\%_]/g, (ch) => `\\${ch}`);
+	const pattern = `%${escaped}%`;
+
+	const rows = await db
+		.select({
+			id: note.id,
+			folderId: note.folderId,
+			title: note.title,
+			contentPreview: sql<string>`substr(${note.content}, 1, ${SNIPPET_SOURCE_LENGTH})`,
+			isPinned: note.isPinned,
+			deletedAt: note.deletedAt,
+			createdAt: note.createdAt,
+			updatedAt: note.updatedAt
+		})
+		.from(note)
+		.where(
+			and(
+				eq(note.userId, userId),
+				isNull(note.deletedAt),
+				or(
+					sql`${note.title} LIKE ${pattern} ESCAPE '\\' COLLATE NOCASE`,
+					sql`${note.content} LIKE ${pattern} ESCAPE '\\' COLLATE NOCASE`
+				)
+			)
+		)
+		.orderBy(desc(note.isPinned), desc(note.updatedAt))
+		.limit(100);
+
+	return rows.map((row) => serializeNoteSummary(row));
+}
+
 export async function listUserWorkspace(userId: string): Promise<{
 	folders: FolderDTO[];
 	notes: NoteDTO[];
 }> {
-	await ensureUserWorkspace(userId);
-	await purgeExpiredTrash(userId);
-
-	const [folders, notes] = await Promise.all([
-		db
-			.select()
-			.from(folder)
-			.where(eq(folder.userId, userId))
-			.orderBy(desc(folder.isDefault), asc(folder.sortOrder), asc(folder.name)),
-		db
-			.select()
-			.from(note)
-			.where(eq(note.userId, userId))
-			.orderBy(desc(note.isPinned), desc(note.updatedAt))
+	let [folders, noteSummaries] = await Promise.all([
+		queryFolderRows(userId),
+		queryNoteSummaryRows(userId)
 	]);
+
+	if (!folders.some((f) => f.isDefault)) {
+		await ensureUserWorkspace(userId);
+		[folders, noteSummaries] = await Promise.all([
+			queryFolderRows(userId),
+			queryNoteSummaryRows(userId)
+		]);
+	}
+
+	const cutoffMs = Date.now() - THIRTY_DAYS_MS;
+	const hasExpired = noteSummaries.some((n) => n.deletedAt && n.deletedAt.getTime() < cutoffMs);
+	if (hasExpired) {
+		await purgeExpiredTrash(userId);
+		noteSummaries = noteSummaries.filter((n) => !n.deletedAt || n.deletedAt.getTime() >= cutoffMs);
+	}
+
+	// Only hydrate full content for the initial selected note; load others on demand
+	const initialActive = noteSummaries.find((n) => !n.deletedAt);
+	let initialContent: string | undefined;
+	if (initialActive) {
+		const [fullRow] = await db
+			.select({ content: note.content })
+			.from(note)
+			.where(and(eq(note.id, initialActive.id), eq(note.userId, userId)))
+			.limit(1);
+		initialContent = fullRow?.content ?? '';
+	}
 
 	return {
 		folders: folders.map(serializeFolder),
-		notes: notes.map(serializeNote)
+		notes: noteSummaries.map((row) =>
+			serializeNoteSummary(row, initialActive && row.id === initialActive.id ? initialContent : undefined)
+		)
 	};
 }
 
@@ -315,20 +485,32 @@ export async function deleteUserFolder(
 	const folderIds = await getDescendantFolderIds(userId, folderId);
 	const now = new Date();
 
-	// Move notes inside deleted folders into Recently Deleted
-	const trashedNotes = await db
-		.update(note)
-		.set({
-			folderId: null,
-			isPinned: false,
-			deletedAt: now,
-			updatedAt: now
-		})
-		.where(and(eq(note.userId, userId), inArray(note.folderId, folderIds)))
-		.returning({ id: note.id });
+	const trashedNotes = await db.transaction(async (tx) => {
+		// Move active notes inside deleted folders into Recently Deleted
+		const newlyTrashed = await tx
+			.update(note)
+			.set({
+				folderId: null,
+				isPinned: false,
+				deletedAt: now,
+				updatedAt: now
+			})
+			.where(and(eq(note.userId, userId), inArray(note.folderId, folderIds), isNull(note.deletedAt)))
+			.returning({ id: note.id });
 
-	// Delete the folders themselves
-	await db.delete(folder).where(and(eq(folder.userId, userId), inArray(folder.id, folderIds)));
+		// Detach already-trashed notes from deleted folders without resetting their deletedAt timer
+		await tx
+			.update(note)
+			.set({ folderId: null })
+			.where(
+				and(eq(note.userId, userId), inArray(note.folderId, folderIds), isNotNull(note.deletedAt))
+			);
+
+		// Delete the folders themselves
+		await tx.delete(folder).where(and(eq(folder.userId, userId), inArray(folder.id, folderIds)));
+
+		return newlyTrashed;
+	});
 
 	return {
 		deletedFolderIds: folderIds,
@@ -340,6 +522,10 @@ export async function createUserNote(
 	userId: string,
 	input: { folderId?: string | null; title?: string; content?: string }
 ): Promise<NoteDTO> {
+	if (input.content && input.content.length > MAX_NOTE_CONTENT_LENGTH) {
+		throw new Error('Note content exceeds maximum allowed size');
+	}
+
 	let targetFolderId = input.folderId ?? null;
 
 	if (targetFolderId) {
@@ -385,12 +571,9 @@ export async function updateUserNote(
 		isPinned?: boolean;
 	}
 ): Promise<NoteDTO | null> {
-	const [existing] = await db
-		.select()
-		.from(note)
-		.where(and(eq(note.id, noteId), eq(note.userId, userId)));
-
-	if (!existing) return null;
+	if (input.content !== undefined && input.content.length > MAX_NOTE_CONTENT_LENGTH) {
+		throw new Error('Note content exceeds maximum allowed size');
+	}
 
 	const updates: Partial<typeof note.$inferInsert> = {
 		updatedAt: new Date()
@@ -402,6 +585,24 @@ export async function updateUserNote(
 	if (input.content !== undefined) {
 		updates.content = input.content;
 	}
+
+	// Fast path for auto-save (title/content only): single atomic UPDATE without prior SELECT
+	if (input.isPinned === undefined && input.folderId === undefined) {
+		const [updated] = await db
+			.update(note)
+			.set(updates)
+			.where(and(eq(note.id, noteId), eq(note.userId, userId)))
+			.returning();
+		return updated ? serializeNote(updated) : null;
+	}
+
+	const [existing] = await db
+		.select({ id: note.id, deletedAt: note.deletedAt })
+		.from(note)
+		.where(and(eq(note.id, noteId), eq(note.userId, userId)));
+
+	if (!existing) return null;
+
 	if (input.isPinned !== undefined) {
 		updates.isPinned = Boolean(input.isPinned) && !existing.deletedAt;
 	}
@@ -411,7 +612,7 @@ export async function updateUserNote(
 			updates.folderId = defaultFolder.id;
 		} else {
 			const [targetFolder] = await db
-				.select()
+				.select({ id: folder.id })
 				.from(folder)
 				.where(and(eq(folder.id, input.folderId), eq(folder.userId, userId)));
 			if (!targetFolder) {

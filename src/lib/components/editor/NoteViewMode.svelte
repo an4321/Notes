@@ -1,16 +1,20 @@
 <script lang="ts">
 	import {
 		parseMarkdownBlocks,
-		renderMarkdown,
 		renderSingleBlock,
-		serializeMarkdownBlocks,
 		toggleTaskLine,
 		type ParsedBlock
 	} from '#lib/markdown.ts';
 	import { ChevronRightIcon } from '#lib/icons/index.ts';
 
+	interface RenderedBlock {
+		block: ParsedBlock;
+		html: string;
+	}
+
 	interface ViewBlockMeta {
 		block: ParsedBlock;
+		html: string;
 		index: number;
 		headingLevel: number | null;
 		headingIndex: number | null;
@@ -25,7 +29,7 @@
 		collapsedHeadingIndices: Set<number>;
 		onToggleHeadingCollapse: (headingIndex: number) => void;
 		onContentChange: (content: string) => void;
-		onEnterEditAtBlock: (blockRaw: string) => void;
+		onEnterEditAtBlock: (startLine: number) => void;
 		onEnterEditAtBottom: () => void;
 	}
 
@@ -39,8 +43,15 @@
 		onEnterEditAtBottom
 	}: Props = $props();
 
-	let fullRenderedHtml = $derived(renderMarkdown(content));
 	let viewBlocks = $derived<ParsedBlock[]>(parseMarkdownBlocks(content));
+
+	// Precompute rendered HTML per block so collapsing/expanding headings never re-parses Markdown
+	let renderedBlocks = $derived<RenderedBlock[]>(
+		viewBlocks.map((block) => ({
+			block,
+			html: renderSingleBlock(block.raw)
+		}))
+	);
 
 	function getHeadingLevel(block: ParsedBlock): number | null {
 		if (block.kind !== 'heading') return null;
@@ -53,8 +64,8 @@
 		let collapsedLevel: number | null = null;
 		let headingCounter = 0;
 
-		for (let i = 0; i < viewBlocks.length; i++) {
-			const block = viewBlocks[i];
+		for (let i = 0; i < renderedBlocks.length; i++) {
+			const { block, html } = renderedBlocks[i];
 			const level = getHeadingLevel(block);
 			const hIdx = level !== null ? headingCounter++ : null;
 
@@ -64,6 +75,7 @@
 				} else {
 					meta.push({
 						block,
+						html,
 						index: i,
 						headingLevel: level,
 						headingIndex: hIdx,
@@ -77,10 +89,11 @@
 
 			let hasCollapsibleContent = false;
 			if (level !== null) {
-				for (let j = i + 1; j < viewBlocks.length; j++) {
-					const nextLevel = getHeadingLevel(viewBlocks[j]);
+				for (let j = i + 1; j < renderedBlocks.length; j++) {
+					const nextBlock = renderedBlocks[j].block;
+					const nextLevel = getHeadingLevel(nextBlock);
 					if (nextLevel !== null && nextLevel <= level) break;
-					if (viewBlocks[j].raw.trim().length > 0) {
+					if (nextBlock.raw.trim().length > 0) {
 						hasCollapsibleContent = true;
 						break;
 					}
@@ -95,6 +108,7 @@
 
 			meta.push({
 				block,
+				html,
 				index: i,
 				headingLevel: level,
 				headingIndex: hIdx,
@@ -107,12 +121,9 @@
 		return meta;
 	});
 
-	function toggleViewTask(blockIndex: number) {
+	function toggleViewTask(startLine: number) {
 		if (isTrashed) return;
-		const nextBlocks = viewBlocks.map((b, idx) =>
-			idx === blockIndex ? { ...b, raw: toggleTaskLine(b.raw, 0) } : b
-		);
-		onContentChange(serializeMarkdownBlocks(nextBlocks));
+		onContentChange(toggleTaskLine(content, startLine));
 	}
 
 	function getViewBlockMarginStyle(index: number): string | undefined {
@@ -128,18 +139,18 @@
 		return Boolean(typeof window !== 'undefined' && window.getSelection()?.toString().length);
 	}
 
-	function handleBlockClick(e: MouseEvent, blockIndex: number, blockRaw: string) {
+	function handleBlockClick(e: MouseEvent, startLine: number) {
 		if (isTrashed) return;
 		const target = e.target;
 		if (target instanceof HTMLInputElement && target.type === 'checkbox') {
 			e.stopPropagation();
-			toggleViewTask(blockIndex);
+			toggleViewTask(startLine);
 			return;
 		}
 		if (target instanceof Element && target.closest('a, button, input')) return;
 		if (hasTextSelection()) return;
 		e.stopPropagation();
-		onEnterEditAtBlock(blockRaw);
+		onEnterEditAtBlock(startLine);
 	}
 
 	function handleBottomClick(e: MouseEvent) {
@@ -161,7 +172,7 @@
 >
 	{#if !content.trim()}
 		<div class="notes-markdown">
-			{@html fullRenderedHtml}
+			<p class="italic text-[var(--notes-text-muted)]">Start writing in Markdown…</p>
 		</div>
 	{:else}
 		{#each viewBlockMeta as item (item.index)}
@@ -193,20 +204,20 @@
 							<!-- svelte-ignore a11y_click_events_have_key_events -->
 							<!-- svelte-ignore a11y_no_static_element_interactions -->
 							<div
-								onclick={(e) => handleBlockClick(e, item.index, item.block.raw)}
+								onclick={(e) => handleBlockClick(e, item.block.startLine)}
 								class="notes-markdown live-block-preview"
 							>
-								{@html renderSingleBlock(item.block.raw)}
+								{@html item.html}
 							</div>
 						</div>
 					{:else}
 						<!-- svelte-ignore a11y_click_events_have_key_events -->
 						<!-- svelte-ignore a11y_no_static_element_interactions -->
 						<div
-							onclick={(e) => handleBlockClick(e, item.index, item.block.raw)}
+							onclick={(e) => handleBlockClick(e, item.block.startLine)}
 							class="notes-markdown live-block-preview"
 						>
-							{@html renderSingleBlock(item.block.raw)}
+							{@html item.html}
 						</div>
 					{/if}
 				</div>

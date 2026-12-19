@@ -27,28 +27,6 @@ export function buildDescendantsByFolder(folders: FolderDTO[]): Map<string, Set<
 	return result;
 }
 
-/** Count active notes per folder (including nested subfolders). */
-export function computeFolderNoteCounts(
-	folders: FolderDTO[],
-	activeNotes: NoteDTO[],
-	descendantsByFolder: Map<string, Set<string>>
-): Map<string, number> {
-	const counts = new Map<string, number>();
-	const defaultId = folders.find((f) => f.isDefault)?.id ?? null;
-	const folderIdSet = new Set(folders.map((f) => f.id));
-
-	for (const f of folders) {
-		const subtree = descendantsByFolder.get(f.id) ?? new Set([f.id]);
-		let count = 0;
-		for (const n of activeNotes) {
-			const resolvedFolderId = n.folderId && folderIdSet.has(n.folderId) ? n.folderId : defaultId;
-			if (resolvedFolderId && subtree.has(resolvedFolderId)) count++;
-		}
-		counts.set(f.id, count);
-	}
-	return counts;
-}
-
 /** Return a new Set containing all existing expanded IDs plus `folderId` and its ancestors. */
 export function addFolderAncestors(
 	expandedIds: Set<string>,
@@ -108,6 +86,20 @@ export async function deleteFolderApi(
 	return (await res.json()) as { deletedFolderIds: string[]; trashedNoteIds: string[] };
 }
 
+export async function fetchNoteApi(noteId: string): Promise<NoteDTO | null> {
+	const res = await fetch(`/api/notes/${noteId}`);
+	if (!res.ok) return null;
+	const payload = (await res.json()) as { note: NoteDTO };
+	return payload.note;
+}
+
+export async function searchNotesApi(query: string, signal?: AbortSignal): Promise<NoteDTO[] | null> {
+	const res = await fetch(`/api/notes?q=${encodeURIComponent(query)}`, { signal });
+	if (!res.ok) return null;
+	const payload = (await res.json()) as { notes: NoteDTO[] };
+	return payload.notes;
+}
+
 export async function createNoteApi(folderId: string | null): Promise<NoteDTO | null> {
 	const res = await fetch('/api/notes', {
 		method: 'POST',
@@ -121,12 +113,14 @@ export async function createNoteApi(folderId: string | null): Promise<NoteDTO | 
 
 export async function patchNoteApi(
 	noteId: string,
-	patch: Partial<Pick<NoteDTO, 'title' | 'content' | 'isPinned' | 'folderId'>>
+	patch: Partial<Pick<NoteDTO, 'title' | 'content' | 'isPinned' | 'folderId'>>,
+	options?: { keepalive?: boolean }
 ): Promise<NoteDTO | null> {
 	const res = await fetch(`/api/notes/${noteId}`, {
 		method: 'PATCH',
 		headers: { 'Content-Type': 'application/json' },
-		body: JSON.stringify(patch)
+		body: JSON.stringify(patch),
+		keepalive: options?.keepalive
 	});
 	if (!res.ok) return null;
 	const payload = (await res.json()) as { note: NoteDTO };

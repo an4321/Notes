@@ -13,6 +13,8 @@ export interface NoteDTO {
 	folderId: string | null;
 	title: string;
 	content: string;
+	snippet?: string;
+	contentLoaded?: boolean;
 	isPinned: boolean;
 	deletedAt: number | null;
 	createdAt: number;
@@ -26,11 +28,5 @@ export interface UserSummary {
 	image?: string | null;
 }
 
-export type ViewSelection =
-	| { type: 'all' }
-	| { type: 'trash' }
-	| { type: 'folder'; folderId: string };
-
 export type EditorMode = 'edit' | 'view';
-export type SortBy = 'updatedAt' | 'createdAt' | 'title';
 export type ThemePreference = 'light' | 'dark' | 'system';

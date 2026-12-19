@@ -1,8 +1,47 @@
 <script module lang="ts">
 	import type { EditorView as CMEditorView } from '@codemirror/view';
 
-	let vimKeymapsRegistered = false;
+	type VimModule = typeof import('@replit/codemirror-vim');
+
+	let loadedVimModule: VimModule | null = null;
+	let vimModulePromise: Promise<VimModule> | null = null;
+	let activeSaveCallback: (() => void) | undefined = undefined;
 	const VIM_CENTER_RATIO = 0.4;
+
+	function loadVimModule(): Promise<VimModule> {
+		if (loadedVimModule) return Promise.resolve(loadedVimModule);
+		if (!vimModulePromise) {
+			vimModulePromise = import('@replit/codemirror-vim').then((mod) => {
+				loadedVimModule = mod;
+				const { Vim } = mod;
+
+				Vim.noremap('H', '^', '');
+				Vim.noremap('L', '$', '');
+
+				Vim.defineAction('scrollToCursor', (cm, actionArgs) => {
+					const targetView = (cm as unknown as { cm6?: CMEditorView }).cm6;
+					if (!targetView) return;
+					const pos =
+						actionArgs?.position === 'top' || actionArgs?.position === 'bottom'
+							? actionArgs.position
+							: 'center';
+					scrollCursorToPosition(targetView, pos, VIM_CENTER_RATIO);
+				});
+
+				for (const key of ['<C-d>', '<C-u>', '<C-f>', '<C-b>', 'G', 'gg', 'n', 'N']) {
+					Vim.noremap(key, `${key}zz`, 'normal');
+					Vim.noremap(key, `${key}zz`, 'visual');
+				}
+
+				Vim.defineEx('write', 'w', () => {
+					activeSaveCallback?.();
+				});
+
+				return mod;
+			});
+		}
+		return vimModulePromise;
+	}
 
 	function findScrollContainer(el: HTMLElement): HTMLElement | null {
 		let parent = el.parentElement;
@@ -86,7 +125,6 @@
 	import { defaultKeymap, history, historyKeymap, indentWithTab } from '@codemirror/commands';
 	import { markdown, markdownLanguage } from '@codemirror/lang-markdown';
 	import { GFM } from '@lezer/markdown';
-	import { Vim, getCM, vim } from '@replit/codemirror-vim';
 	import type { FormatAction } from '#lib/markdown.ts';
 	import {
 		applyEditorFormat,
@@ -127,22 +165,24 @@
 
 	let hostEl: HTMLDivElement | undefined = $state();
 	let view: EditorView | null = null;
+	let editorMounted = $state(false);
 	const vimCompartment = new Compartment();
 	const panelCompartment = new Compartment();
 	const hookedCMs = new WeakSet<object>();
 
 	let mountedNoteId: string | null = null;
 	let lastKnownValue = '';
-	let saveCallbackRef: (() => void) | undefined = undefined;
 	let vimNotificationRef: ((message: string, duration?: number) => void) | undefined = undefined;
+	let destroyed = false;
 
 	$effect(() => {
-		saveCallbackRef = onSaveCommand;
+		activeSaveCallback = onSaveCommand;
 		vimNotificationRef = onVimNotification;
 	});
 
 	function readVimModeLabel(editorView: EditorView): string {
-		const cm = getCM(editorView);
+		if (!loadedVimModule) return 'NORMAL';
+		const cm = loadedVimModule.getCM(editorView);
 		const v = cm?.state?.vim;
 		if (!v) return 'NORMAL';
 		if (v.insertMode) return cm?.state?.overwrite ? 'REPLACE' : 'INSERT';
@@ -153,18 +193,19 @@
 	}
 
 	function exitToNormalMode(editorView: EditorView) {
-		if (!vimEnabled) return;
-		const cm = getCM(editorView);
+		if (!vimEnabled || !loadedVimModule) return;
+		const cm = loadedVimModule.getCM(editorView);
 		const v = cm?.state?.vim;
 		if (!cm || !v) return;
 		if (v.visualMode || v.visualLine || v.visualBlock || v.insertMode) {
-			Vim.handleKey(cm, '<Esc>', 'user');
+			loadedVimModule.Vim.handleKey(cm, '<Esc>', 'user');
 			onVimModeChange?.(readVimModeLabel(editorView));
 		}
 	}
 
 	function attachVimModeListener(editorView: EditorView) {
-		const cm = getCM(editorView);
+		if (!loadedVimModule) return;
+		const cm = loadedVimModule.getCM(editorView);
 		if (!cm || hookedCMs.has(cm)) return;
 		hookedCMs.add(cm);
 
@@ -244,6 +285,19 @@
 		});
 	}
 
+	async function enableVimOnView(editorView: EditorView) {
+		const mod = await loadVimModule();
+		if (destroyed || view !== editorView || !vimEnabled) return;
+		editorView.dispatch({
+			effects: vimCompartment.reconfigure(mod.vim())
+		});
+		attachVimModeListener(editorView);
+		onVimModeChange?.(readVimModeLabel(editorView));
+		if (shouldAutoFocus()) {
+			editorView.focus();
+		}
+	}
+
 	function shouldAutoFocus(): boolean {
 		const active = document.activeElement;
 		if (
@@ -256,11 +310,12 @@
 	}
 
 	function createEditorState(docText: string, initialVim: boolean): EditorState {
+		const vimExt = initialVim && loadedVimModule ? loadedVimModule.vim() : [];
 		return EditorState.create({
 			doc: docText,
 			extensions: [
 				panelCompartment.of(panelContainerEl ? panels({ bottomContainer: panelContainerEl }) : []),
-				vimCompartment.of(initialVim ? vim() : []),
+				vimCompartment.of(vimExt),
 				EditorView.contentAttributes.of({
 					spellcheck: 'true',
 					autocorrect: 'on',
@@ -328,7 +383,12 @@
 						lastKnownValue = nextDoc;
 						onChange(nextDoc);
 					}
-					if (vimEnabled && onVimModeChange && (update.selectionSet || update.docChanged || update.focusChanged)) {
+					if (
+						vimEnabled &&
+						loadedVimModule &&
+						onVimModeChange &&
+						(update.selectionSet || update.docChanged || update.focusChanged)
+					) {
 						onVimModeChange(readVimModeLabel(update.view));
 					}
 				})
@@ -336,38 +396,8 @@
 		});
 	}
 
-	let vimExRegistered = false;
-
 	onMount(() => {
 		if (!hostEl) return;
-
-		if (!vimKeymapsRegistered) {
-			vimKeymapsRegistered = true;
-			Vim.noremap('H', '^', '');
-			Vim.noremap('L', '$', '');
-
-			Vim.defineAction('scrollToCursor', (cm, actionArgs) => {
-				const targetView = (cm as unknown as { cm6?: EditorView }).cm6;
-				if (!targetView) return;
-				const pos =
-					actionArgs?.position === 'top' || actionArgs?.position === 'bottom'
-						? actionArgs.position
-						: 'center';
-				scrollCursorToPosition(targetView, pos, VIM_CENTER_RATIO);
-			});
-
-			for (const key of ['<C-d>', '<C-u>', '<C-f>', '<C-b>', 'G', 'gg', 'n', 'N']) {
-				Vim.noremap(key, `${key}zz`, 'normal');
-				Vim.noremap(key, `${key}zz`, 'visual');
-			}
-		}
-
-		if (!vimExRegistered) {
-			vimExRegistered = true;
-			Vim.defineEx('write', 'w', () => {
-				saveCallbackRef?.();
-			});
-		}
 
 		mountedNoteId = noteId;
 		lastKnownValue = value;
@@ -376,14 +406,19 @@
 			state: createEditorState(value, vimEnabled),
 			parent: hostEl
 		});
+		editorMounted = true;
 
 		if (collapsedHeadingIndices.size > 0) {
 			view.dispatch({ effects: setCollapsedHeadingsEffect.of(collapsedHeadingIndices) });
 		}
 
 		if (vimEnabled) {
-			attachVimModeListener(view);
-			onVimModeChange?.(readVimModeLabel(view));
+			if (loadedVimModule) {
+				attachVimModeListener(view);
+				onVimModeChange?.(readVimModeLabel(view));
+			} else {
+				void enableVimOnView(view);
+			}
 		}
 
 		// Auto-focus editor on mount so typing and Vim bindings work immediately
@@ -393,16 +428,16 @@
 
 		// Catch Escape in capture phase before browser-level handlers can steal focus
 		const handleWindowKeydownCapture = (e: KeyboardEvent) => {
-			if (e.key !== 'Escape' || !view || !vimEnabled) return;
+			if (e.key !== 'Escape' || !view || !vimEnabled || !loadedVimModule) return;
 			if (!view.hasFocus) return;
 			if (document.querySelector('[role="dialog"], [role="menu"]')) return;
-			const cm = getCM(view);
+			const cm = loadedVimModule.getCM(view);
 			if (cm?.state?.dialog) return;
 			const v = cm?.state?.vim;
 			if (v && (v.visualMode || v.visualLine || v.visualBlock || v.insertMode)) {
 				e.preventDefault();
 				e.stopPropagation();
-				Vim.handleKey(cm, '<Esc>', 'user');
+				loadedVimModule.Vim.handleKey(cm, '<Esc>', 'user');
 				onVimModeChange?.(readVimModeLabel(view));
 				view.focus();
 			}
@@ -430,6 +465,10 @@
 	});
 
 	onDestroy(() => {
+		destroyed = true;
+		if (activeSaveCallback === onSaveCommand) {
+			activeSaveCallback = undefined;
+		}
 		view?.destroy();
 		view = null;
 	});
@@ -452,8 +491,12 @@
 					view.dispatch({ effects: setCollapsedHeadingsEffect.of(targetCollapsed) });
 				}
 				if (currentVim) {
-					attachVimModeListener(view);
-					onVimModeChange?.(readVimModeLabel(view));
+					if (loadedVimModule) {
+						attachVimModeListener(view);
+						onVimModeChange?.(readVimModeLabel(view));
+					} else {
+						void enableVimOnView(view);
+					}
 				}
 				if (shouldAutoFocus()) {
 					view.focus();
@@ -475,17 +518,24 @@
 		const enabled = vimEnabled;
 		untrack(() => {
 			if (!view) return;
-			view.dispatch({
-				effects: vimCompartment.reconfigure(enabled ? vim() : [])
-			});
 			if (enabled) {
-				attachVimModeListener(view);
-				if (shouldAutoFocus()) {
-					view.focus();
+				if (loadedVimModule) {
+					view.dispatch({
+						effects: vimCompartment.reconfigure(loadedVimModule.vim())
+					});
+					attachVimModeListener(view);
+					if (shouldAutoFocus()) {
+						view.focus();
+					}
+					onVimModeChange?.(readVimModeLabel(view));
+				} else {
+					void enableVimOnView(view);
 				}
-			}
-			if (onVimModeChange) {
-				onVimModeChange(enabled ? readVimModeLabel(view) : '');
+			} else {
+				view.dispatch({
+					effects: vimCompartment.reconfigure([])
+				});
+				onVimModeChange?.('');
 			}
 		});
 	});
@@ -513,20 +563,24 @@
 	});
 
 	export function focus(
-		target: 'start' | 'end' | { searchRaw?: string } = 'end',
+		target: 'start' | 'end' | { line?: number; searchRaw?: string } = 'end',
 		options?: { center?: boolean }
 	) {
 		if (!view) return;
 		const doc = view.state.doc;
 		let pos = target === 'start' ? 0 : doc.length;
 
-		if (typeof target === 'object' && target.searchRaw) {
-			const firstLine = target.searchRaw.split('\n')[0]?.trim();
-			if (firstLine) {
-				const idx = doc.toString().indexOf(firstLine);
-				if (idx !== -1) {
-					const line = doc.lineAt(idx);
-					pos = line.to;
+		if (typeof target === 'object') {
+			if (typeof target.line === 'number' && Number.isFinite(target.line)) {
+				const lineNum = Math.min(Math.max(1, target.line + 1), doc.lines);
+				pos = doc.line(lineNum).to;
+			} else if (target.searchRaw) {
+				const firstLine = target.searchRaw.split('\n')[0]?.trim();
+				if (firstLine) {
+					const idx = doc.toString().indexOf(firstLine);
+					if (idx !== -1) {
+						pos = doc.lineAt(idx).to;
+					}
 				}
 			}
 		}
@@ -552,4 +606,21 @@
 	}
 </script>
 
-<div bind:this={hostEl} class="magpie-cm-host min-h-[220px] flex-1"></div>
+<div class="relative flex min-h-[220px] flex-1 flex-col">
+	{#if !editorMounted}
+		<div
+			role="status"
+			aria-label="Loading note"
+			class="absolute inset-0 z-10 flex items-center justify-center py-12 text-sm text-[var(--notes-text-muted)] select-none"
+		>
+			<div class="flex items-center gap-2.5">
+				<span
+					class="h-4 w-4 animate-spin rounded-full border-2 border-[var(--notes-border)] border-t-[var(--notes-accent)]"
+					aria-hidden="true"
+				></span>
+				<span>Loading note…</span>
+			</div>
+		</div>
+	{/if}
+	<div bind:this={hostEl} class="magpie-cm-host min-h-[220px] flex-1"></div>
+</div>
