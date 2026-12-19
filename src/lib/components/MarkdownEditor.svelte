@@ -276,17 +276,13 @@
 		onContentChange(serializeMarkdownBlocks(nextBlocks));
 	}
 
-	function getViewBlockSpacingClass(index: number): string {
-		if (index === 0) return '';
-		const prev = viewBlocks[index - 1];
-		const curr = viewBlocks[index];
-		const compactPair =
-			(curr.kind === 'task' && prev.kind === 'task') ||
-			(curr.kind === 'bullet' && prev.kind === 'bullet') ||
-			(curr.kind === 'ordered' && prev.kind === 'ordered');
-		if (compactPair) return 'mt-0.5';
-		if (curr.kind === 'heading') return 'mt-4';
-		return 'mt-2.5';
+	function getViewBlockMarginStyle(index: number): string | undefined {
+		const curr = viewBlockMeta[index];
+		if (!curr) return undefined;
+		if (index > 0 && viewBlockMeta[index - 1]?.hidden) return undefined;
+		const blankLines = curr.block.blankLinesBefore;
+		if (blankLines <= 0) return undefined;
+		return `margin-top: calc(${blankLines} * var(--notes-line-height))`;
 	}
 
 	function hasTextSelection(): boolean {
@@ -705,7 +701,7 @@
 						{:else}
 							{#each viewBlockMeta as item (item.index)}
 								{#if !item.hidden}
-									<div class="{getViewBlockSpacingClass(item.index)}">
+									<div style={getViewBlockMarginStyle(item.index)}>
 										{#if item.headingLevel !== null}
 											<div class="group/heading relative">
 												{#if item.hasCollapsibleContent && item.headingIndex !== null}

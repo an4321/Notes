@@ -3,15 +3,12 @@ I think this might be good enough to be a real app i can even charge for it.
 And I'll still make it open-source.
 Before doing that make auto-focus an option in settings.
 
-- There seem to be some extra padding for element in the edit mode compared to
-  view mode.
-
 Now do these:
+- Add everything need to make this app a PWA.
 - When the page loads i see the create note page for a second because the
   content hasn't loaded yet, instead of that show a loading page.
-- Add everything need to make this app a PWA.
 - Add a splash screen for PWA. Sometime adding a splash screen can cause 500
-  error, keep that in mind.
+  errors, keep that in mind.
 
 The mobile app needs some work:
 - Add some safe area padding to the mobile bottom bar.

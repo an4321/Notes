@@ -413,6 +413,7 @@ export type BlockKind =
 export interface ParsedBlock {
 	raw: string;
 	kind: BlockKind;
+	blankLinesBefore: number;
 }
 
 export function classifyMarkdownBlock(raw: string): BlockKind {
@@ -432,20 +433,25 @@ export function classifyMarkdownBlock(raw: string): BlockKind {
 
 export function parseMarkdownBlocks(source: string): ParsedBlock[] {
 	if (!source.trim()) {
-		return [{ raw: '', kind: 'paragraph' }];
+		return [{ raw: '', kind: 'paragraph', blankLinesBefore: 0 }];
 	}
 
 	const lines = source.replace(/\r\n/g, '\n').split('\n');
 	const blocks: ParsedBlock[] = [];
 	let i = 0;
+	let pendingBlankLines = 0;
 
 	while (i < lines.length) {
 		const line = lines[i];
 
 		if (!line.trim()) {
+			pendingBlankLines++;
 			i++;
 			continue;
 		}
+
+		const blankLinesBefore = pendingBlankLines;
+		pendingBlankLines = 0;
 
 		// Fenced code block
 		if (/^```/.test(line)) {
@@ -459,7 +465,7 @@ export function parseMarkdownBlocks(source: string): ParsedBlock[] {
 				}
 				i++;
 			}
-			blocks.push({ raw: buf.join('\n'), kind: 'code' });
+			blocks.push({ raw: buf.join('\n'), kind: 'code', blankLinesBefore });
 			continue;
 		}
 
@@ -471,41 +477,41 @@ export function parseMarkdownBlocks(source: string): ParsedBlock[] {
 				buf.push(lines[i]);
 				i++;
 			}
-			blocks.push({ raw: buf.join('\n'), kind: 'table' });
+			blocks.push({ raw: buf.join('\n'), kind: 'table', blankLinesBefore });
 			continue;
 		}
 
 		// Horizontal rule
 		if (/^\s*(?:-{3,}|\*{3,}|_{3,})\s*$/.test(line)) {
-			blocks.push({ raw: line, kind: 'hr' });
+			blocks.push({ raw: line, kind: 'hr', blankLinesBefore });
 			i++;
 			continue;
 		}
 
 		// Heading
 		if (/^#{1,6}\s+/.test(line)) {
-			blocks.push({ raw: line, kind: 'heading' });
+			blocks.push({ raw: line, kind: 'heading', blankLinesBefore });
 			i++;
 			continue;
 		}
 
 		// Task item (individual block so sibling items stay live-rendered)
 		if (/^\s*[-*+]\s+\[([ xX])\]\s*/.test(line)) {
-			blocks.push({ raw: line, kind: 'task' });
+			blocks.push({ raw: line, kind: 'task', blankLinesBefore });
 			i++;
 			continue;
 		}
 
 		// Bullet item
 		if (/^\s*[-*+]\s+/.test(line)) {
-			blocks.push({ raw: line, kind: 'bullet' });
+			blocks.push({ raw: line, kind: 'bullet', blankLinesBefore });
 			i++;
 			continue;
 		}
 
 		// Ordered list item
 		if (/^\s*\d+\.\s+/.test(line)) {
-			blocks.push({ raw: line, kind: 'ordered' });
+			blocks.push({ raw: line, kind: 'ordered', blankLinesBefore });
 			i++;
 			continue;
 		}
@@ -517,7 +523,7 @@ export function parseMarkdownBlocks(source: string): ParsedBlock[] {
 				buf.push(lines[i]);
 				i++;
 			}
-			blocks.push({ raw: buf.join('\n'), kind: 'quote' });
+			blocks.push({ raw: buf.join('\n'), kind: 'quote', blankLinesBefore });
 			continue;
 		}
 
@@ -537,10 +543,10 @@ export function parseMarkdownBlocks(source: string): ParsedBlock[] {
 			buf.push(lines[i]);
 			i++;
 		}
-		blocks.push({ raw: buf.join('\n'), kind: 'paragraph' });
+		blocks.push({ raw: buf.join('\n'), kind: 'paragraph', blankLinesBefore });
 	}
 
-	return blocks.length > 0 ? blocks : [{ raw: '', kind: 'paragraph' }];
+	return blocks.length > 0 ? blocks : [{ raw: '', kind: 'paragraph', blankLinesBefore: 0 }];
 }
 
 export function serializeMarkdownBlocks(blocks: ParsedBlock[]): string {
@@ -552,13 +558,12 @@ export function serializeMarkdownBlocks(blocks: ParsedBlock[]): string {
 	for (let i = 0; i < nonEmpty.length; i++) {
 		const curr = nonEmpty[i];
 		if (!curr.raw && i === nonEmpty.length - 1) continue;
-		if (i > 0) {
-			const prev = nonEmpty[i - 1];
-			const sameListKind =
-				(curr.kind === 'task' && prev.kind === 'task') ||
-				(curr.kind === 'bullet' && prev.kind === 'bullet') ||
-				(curr.kind === 'ordered' && prev.kind === 'ordered');
-			parts.push(sameListKind ? '\n' : '\n\n');
+		if (i === 0) {
+			if (curr.blankLinesBefore > 0) {
+				parts.push('\n'.repeat(curr.blankLinesBefore));
+			}
+		} else {
+			parts.push('\n'.repeat(1 + curr.blankLinesBefore));
 		}
 		parts.push(curr.raw);
 	}
