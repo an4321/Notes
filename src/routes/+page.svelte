@@ -10,20 +10,24 @@
 
 	let { data }: { data: PageData } = $props();
 
-	// Workspace state (hydrated from server load)
-	let folders = $state<FolderDTO[]>([]);
-	let notes = $state<NoteDTO[]>([]);
-	let activeFolderId = $state<string | null>(null);
-	let selectedNoteId = $state<string | null>(null);
+	// Workspace state (initialized synchronously from SSR data so empty state never flashes)
+	const initialFirstActive = untrack(() => data.notes.find((n) => !n.deletedAt) ?? null);
+	let folders = $state<FolderDTO[]>(untrack(() => data.folders));
+	let notes = $state<NoteDTO[]>(untrack(() => data.notes));
+	let activeFolderId = $state<string | null>(
+		initialFirstActive?.folderId ?? untrack(() => data.folders[0]?.id ?? null)
+	);
+	let selectedNoteId = $state<string | null>(initialFirstActive?.id ?? null);
 	let searchOpen = $state(false);
 	let editorMode = $state<EditorMode>('edit');
+	let workspaceReady = $state(false);
 	let sidebarOpen = $state(true);
 	let sidebarPeek = $state(false);
 	let mobileSidebarOpen = $state(false);
 	let peekContainerEl: HTMLDivElement | undefined = $state();
 	let peekCloseTimer: ReturnType<typeof setTimeout> | null = null;
 
-	let expandedIds = $state<Set<string>>(new Set());
+	let expandedIds = $state<Set<string>>(new Set(untrack(() => data.folders.map((f) => f.id))));
 	let saveState = $state<'saved' | 'saving' | 'error'>('saved');
 
 	// Theme & editor preferences
@@ -51,7 +55,7 @@
 	let saveTimer: ReturnType<typeof setTimeout> | null = null;
 
 	// Hydrate state strictly when SvelteKit `data` changes (never re-run on local state changes)
-	let lastHydratedData: PageData | null = null;
+	let lastHydratedData: PageData | null = untrack(() => data);
 	$effect(() => {
 		const currentData = data;
 		if (currentData === lastHydratedData) return;
@@ -78,6 +82,10 @@
 		const dark = pref === 'dark' || (pref === 'system' && prefersDark);
 		document.documentElement.classList.toggle('dark', dark);
 		document.documentElement.dataset.themePref = pref;
+		const themeMeta = document.querySelector('meta[name="theme-color"]');
+		if (themeMeta) {
+			themeMeta.setAttribute('content', dark ? '#1e1e20' : '#ffffff');
+		}
 		try {
 			localStorage.setItem('magpie-theme', pref);
 		} catch {
@@ -100,6 +108,8 @@
 			vimEnabled = localStorage.getItem('magpie-vim-mode') === 'true';
 		} catch {
 			// ignore storage errors
+		} finally {
+			workspaceReady = true;
 		}
 
 		const mediaQuery = window.matchMedia('(prefers-color-scheme: dark)');
@@ -597,7 +607,32 @@
 	</title>
 </svelte:head>
 
-<div class="flex h-screen w-screen overflow-hidden bg-[var(--notes-editor)] text-[var(--notes-text)]">
+<div class="relative flex h-screen w-screen overflow-hidden bg-[var(--notes-editor)] text-[var(--notes-text)]">
+	{#if !workspaceReady}
+		<!-- Initial Loading View (prevents flashing empty/unhydrated editor state) -->
+		<div
+			role="status"
+			aria-label="Loading notes"
+			class="flex h-full w-full flex-col items-center justify-center gap-3.5 bg-[var(--notes-editor)] px-6 text-center select-none"
+		>
+			<div
+				class="flex h-12 w-12 flex-col overflow-hidden rounded-2xl border border-black/10 bg-white shadow-sm dark:border-white/10 dark:bg-[#2a2a2e]"
+			>
+				<div class="h-3.5 w-full bg-gradient-to-b from-[#facc15] to-[#eab308]"></div>
+				<div class="flex flex-1 flex-col justify-center gap-1 px-2">
+					<div class="h-[2px] w-full rounded-full bg-black/20 dark:bg-white/25"></div>
+					<div class="h-[2px] w-3/4 rounded-full bg-black/15 dark:bg-white/20"></div>
+				</div>
+			</div>
+			<div class="flex items-center gap-2 text-xs font-medium text-[var(--notes-text-muted)]">
+				<span
+					class="h-3 w-3 animate-spin rounded-full border-2 border-[var(--notes-border)] border-t-[var(--notes-accent)]"
+					aria-hidden="true"
+				></span>
+				<span>Loading notes…</span>
+			</div>
+		</div>
+	{:else}
 	<!-- Single Unified Desktop Sidebar (smooth animated collapse/expand) -->
 	<div
 		class="hidden h-full shrink-0 overflow-hidden transition-[width,opacity] duration-250 ease-[cubic-bezier(0.22,1,0.36,1)] md:block {sidebarOpen
@@ -762,6 +797,7 @@
 			}
 		/>
 	</div>
+	{/if}
 </div>
 
 <!-- Centered Cmd+K Quick Search Modal -->

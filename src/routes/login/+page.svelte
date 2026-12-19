@@ -24,6 +24,10 @@
 		const next = !isDark;
 		isDark = next;
 		document.documentElement.classList.toggle('dark', next);
+		const themeMeta = document.querySelector('meta[name="theme-color"]');
+		if (themeMeta) {
+			themeMeta.setAttribute('content', next ? '#1e1e20' : '#ffffff');
+		}
 		try {
 			localStorage.setItem('magpie-theme', next ? 'dark' : 'light');
 		} catch {

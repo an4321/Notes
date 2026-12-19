@@ -2,9 +2,84 @@
 <html lang="en">
 	<head>
 		<meta charset="utf-8" />
-		<meta name="viewport" content="width=device-width, initial-scale=1" />
+		<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
 		<meta name="text-scale" content="scale" />
+		<meta name="description" content="Magpie Notes — distraction-free Markdown notes workspace" />
+		<meta name="application-name" content="Magpie Notes" />
+		<meta name="theme-color" content="#ffffff" />
+		<meta name="mobile-web-app-capable" content="yes" />
+		<meta name="apple-mobile-web-app-capable" content="yes" />
+		<meta name="apple-mobile-web-app-status-bar-style" content="default" />
+		<meta name="apple-mobile-web-app-title" content="Magpie" />
 		<title>Magpie Notes</title>
+
+		<link rel="manifest" href="/manifest.webmanifest" />
+		<link rel="icon" href="/icons/icon.svg" type="image/svg+xml" />
+		<link rel="icon" href="/icons/icon-192.png" sizes="192x192" type="image/png" />
+		<link rel="apple-touch-icon" href="/icons/apple-touch-icon.png" sizes="180x180" />
+
+		<!-- iOS PWA Splash Screens (Light & Dark) -->
+		<link
+			rel="apple-touch-startup-image"
+			href="/splash/apple-splash-1290-2796-light.png"
+			media="(device-width: 430px) and (device-height: 932px) and (-webkit-device-pixel-ratio: 3) and (orientation: portrait) and (prefers-color-scheme: light)"
+		/>
+		<link
+			rel="apple-touch-startup-image"
+			href="/splash/apple-splash-1290-2796-dark.png"
+			media="(device-width: 430px) and (device-height: 932px) and (-webkit-device-pixel-ratio: 3) and (orientation: portrait) and (prefers-color-scheme: dark)"
+		/>
+		<link
+			rel="apple-touch-startup-image"
+			href="/splash/apple-splash-1179-2556-light.png"
+			media="(device-width: 393px) and (device-height: 852px) and (-webkit-device-pixel-ratio: 3) and (orientation: portrait) and (prefers-color-scheme: light)"
+		/>
+		<link
+			rel="apple-touch-startup-image"
+			href="/splash/apple-splash-1179-2556-dark.png"
+			media="(device-width: 393px) and (device-height: 852px) and (-webkit-device-pixel-ratio: 3) and (orientation: portrait) and (prefers-color-scheme: dark)"
+		/>
+		<link
+			rel="apple-touch-startup-image"
+			href="/splash/apple-splash-1170-2532-light.png"
+			media="(device-width: 390px) and (device-height: 844px) and (-webkit-device-pixel-ratio: 3) and (orientation: portrait) and (prefers-color-scheme: light)"
+		/>
+		<link
+			rel="apple-touch-startup-image"
+			href="/splash/apple-splash-1170-2532-dark.png"
+			media="(device-width: 390px) and (device-height: 844px) and (-webkit-device-pixel-ratio: 3) and (orientation: portrait) and (prefers-color-scheme: dark)"
+		/>
+		<link
+			rel="apple-touch-startup-image"
+			href="/splash/apple-splash-750-1334-light.png"
+			media="(device-width: 375px) and (device-height: 667px) and (-webkit-device-pixel-ratio: 2) and (orientation: portrait) and (prefers-color-scheme: light)"
+		/>
+		<link
+			rel="apple-touch-startup-image"
+			href="/splash/apple-splash-750-1334-dark.png"
+			media="(device-width: 375px) and (device-height: 667px) and (-webkit-device-pixel-ratio: 2) and (orientation: portrait) and (prefers-color-scheme: dark)"
+		/>
+		<link
+			rel="apple-touch-startup-image"
+			href="/splash/apple-splash-1668-2388-light.png"
+			media="(device-width: 834px) and (device-height: 1194px) and (-webkit-device-pixel-ratio: 2) and (orientation: portrait) and (prefers-color-scheme: light)"
+		/>
+		<link
+			rel="apple-touch-startup-image"
+			href="/splash/apple-splash-1668-2388-dark.png"
+			media="(device-width: 834px) and (device-height: 1194px) and (-webkit-device-pixel-ratio: 2) and (orientation: portrait) and (prefers-color-scheme: dark)"
+		/>
+		<link
+			rel="apple-touch-startup-image"
+			href="/splash/apple-splash-2048-2732-light.png"
+			media="(device-width: 1024px) and (device-height: 1366px) and (-webkit-device-pixel-ratio: 2) and (orientation: portrait) and (prefers-color-scheme: light)"
+		/>
+		<link
+			rel="apple-touch-startup-image"
+			href="/splash/apple-splash-2048-2732-dark.png"
+			media="(device-width: 1024px) and (device-height: 1366px) and (-webkit-device-pixel-ratio: 2) and (orientation: portrait) and (prefers-color-scheme: dark)"
+		/>
+
 		<script>
 			(function () {
 				try {
@@ -13,6 +88,10 @@
 					var isDark = pref === 'dark' || (pref === 'system' && prefersDark);
 					document.documentElement.classList.toggle('dark', isDark);
 					document.documentElement.dataset.themePref = pref;
+					var themeMeta = document.querySelector('meta[name="theme-color"]');
+					if (themeMeta) {
+						themeMeta.setAttribute('content', isDark ? '#1e1e20' : '#ffffff');
+					}
 				} catch (e) {}
 			})();
 		</script>

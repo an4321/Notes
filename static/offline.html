@@ -1,0 +1,125 @@
+<!doctype html>
+<html lang="en">
+	<head>
+		<meta charset="utf-8" />
+		<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+		<title>Offline — Magpie Notes</title>
+		<link rel="icon" href="/icons/icon.svg" type="image/svg+xml" />
+		<style>
+			:root {
+				--bg: #ffffff;
+				--surface: #f5f5f7;
+				--border: #e5e5ea;
+				--text: #1d1d1f;
+				--muted: #6e6e73;
+				--accent: #d99b00;
+				--accent-hover: #c28800;
+				--accent-fg: #ffffff;
+			}
+			@media (prefers-color-scheme: dark) {
+				:root {
+					--bg: #1e1e20;
+					--surface: #2a2a2e;
+					--border: #323236;
+					--text: #f5f5f7;
+					--muted: #a1a1a6;
+					--accent: #f5c231;
+					--accent-hover: #ffd659;
+					--accent-fg: #1c1c1e;
+				}
+			}
+			* {
+				box-sizing: border-box;
+			}
+			body {
+				margin: 0;
+				min-height: 100dvh;
+				display: flex;
+				align-items: center;
+				justify-content: center;
+				padding: 24px;
+				background: var(--bg);
+				color: var(--text);
+				font-family:
+					-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Segoe UI', Roboto, Helvetica, Arial,
+					sans-serif;
+				-webkit-font-smoothing: antialiased;
+			}
+			.card {
+				width: 100%;
+				max-width: 340px;
+				text-align: center;
+			}
+			.mark {
+				width: 56px;
+				height: 56px;
+				margin: 0 auto 18px;
+				border-radius: 14px;
+				overflow: hidden;
+				border: 1px solid var(--border);
+				background: var(--surface);
+				display: flex;
+				flex-direction: column;
+			}
+			.mark-cap {
+				height: 17px;
+				background: linear-gradient(180deg, #facc15, #eab308);
+			}
+			.mark-lines {
+				flex: 1;
+				display: flex;
+				flex-direction: column;
+				justify-content: center;
+				gap: 5px;
+				padding: 0 10px;
+			}
+			.mark-line {
+				height: 2px;
+				border-radius: 999px;
+				background: currentColor;
+				opacity: 0.22;
+			}
+			h1 {
+				margin: 0;
+				font-size: 1.1rem;
+				font-weight: 600;
+				letter-spacing: -0.015em;
+			}
+			p {
+				margin: 8px 0 20px;
+				font-size: 0.875rem;
+				line-height: 1.5;
+				color: var(--muted);
+			}
+			button {
+				appearance: none;
+				border: 0;
+				border-radius: 10px;
+				background: var(--accent);
+				color: var(--accent-fg);
+				font-size: 0.85rem;
+				font-weight: 600;
+				padding: 9px 18px;
+				cursor: pointer;
+			}
+			button:hover {
+				background: var(--accent-hover);
+			}
+		</style>
+	</head>
+	<body>
+		<main class="card">
+			<div class="mark" aria-hidden="true">
+				<div class="mark-cap"></div>
+				<div class="mark-lines">
+					<div class="mark-line" style="width: 100%"></div>
+					<div class="mark-line" style="width: 78%"></div>
+					<div class="mark-line" style="width: 58%"></div>
+				</div>
+			</div>
+			<h1>You’re offline</h1>
+			<p>Magpie Notes needs a connection to sync your folders and notes.</p>
+			<button type="button" onclick="window.location.reload()">Try again</button>
+		</main>
+	</body>
+</html>

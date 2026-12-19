@@ -10,12 +10,13 @@ Now do these:
 - Add a splash screen for PWA. Sometime adding a splash screen can cause 500
   errors, keep that in mind.
 
-The mobile app needs some work:
-- Add some safe area padding to the mobile bottom bar.
-- The bottom bar goes behind when the keyboard is opened, can it made to show
-  up above it.
+The mobile part needs some work:
+- The fonts might be too small, because of this small font the app zoom in a
+  little bit and i don't want any zooming to be allowed.
+- Add some safe area padding to the mobile bottom bar. The bottom bar goes
+  behind when the keyboard is opened, can it made to show up above it.
 - On iphone it also shows a keyboard of there own, is there a way to toggle
-  that off?
+  that off? Just say no if its not possible.
 
 Next:
 - The MarkdownEditor component is too big, maybe split it into separate files.
