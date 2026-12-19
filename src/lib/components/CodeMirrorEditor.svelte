@@ -71,6 +71,17 @@
 		return 'NORMAL';
 	}
 
+	function exitToNormalMode(editorView: EditorView) {
+		if (!vimEnabled) return;
+		const cm = getCM(editorView);
+		const v = cm?.state?.vim;
+		if (!cm || !v) return;
+		if (v.visualMode || v.visualLine || v.visualBlock || v.insertMode) {
+			Vim.handleKey(cm, '<Esc>', 'user');
+			onVimModeChange?.(readVimModeLabel(editorView));
+		}
+	}
+
 	function attachVimModeListener(editorView: EditorView) {
 		const cm = getCM(editorView);
 		if (!cm || hookedCMs.has(cm)) return;
@@ -166,12 +177,14 @@
 					blur() {
 						requestAnimationFrame(() => {
 							if (!view || !view.dom.isConnected) return;
+							if (!document.hasFocus()) return;
 							const active = document.activeElement;
 							const focusDroppedToPage =
 								!active || active === document.body || active === document.documentElement;
 							if (!focusDroppedToPage) return;
 							// Do not steal focus if a modal dialog or menu is open
 							if (document.querySelector('[role="dialog"], [role="menu"]')) return;
+							exitToNormalMode(view);
 							view.focus();
 						});
 						return false;
@@ -224,6 +237,28 @@
 		if (shouldAutoFocus()) {
 			view.focus();
 		}
+
+		// Catch Escape in capture phase before browser-level handlers can steal focus
+		const handleWindowKeydownCapture = (e: KeyboardEvent) => {
+			if (e.key !== 'Escape' || !view || !vimEnabled) return;
+			if (!view.hasFocus) return;
+			if (document.querySelector('[role="dialog"], [role="menu"]')) return;
+			const cm = getCM(view);
+			if (cm?.state?.dialog) return;
+			const v = cm?.state?.vim;
+			if (v && (v.visualMode || v.visualLine || v.visualBlock || v.insertMode)) {
+				e.preventDefault();
+				e.stopPropagation();
+				Vim.handleKey(cm, '<Esc>', 'user');
+				onVimModeChange?.(readVimModeLabel(view));
+				view.focus();
+			}
+		};
+		window.addEventListener('keydown', handleWindowKeydownCapture, true);
+
+		return () => {
+			window.removeEventListener('keydown', handleWindowKeydownCapture, true);
+		};
 	});
 
 	onDestroy(() => {
@@ -330,6 +365,10 @@
 			scrollIntoView: true
 		});
 		view.focus();
+	}
+
+	export function focusCurrent() {
+		view?.focus();
 	}
 
 	export function applyFormat(action: FormatAction) {

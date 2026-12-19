@@ -450,6 +450,11 @@
 		};
 	});
 
+	export function focusEditor() {
+		if (!note || isTrashed || isViewMode) return;
+		cmEditorRef?.focusCurrent();
+	}
+
 	const flatFormatButtons = formatGroups.flat();
 </script>
 

@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { onMount, untrack } from 'svelte';
+	import { onMount, tick, untrack } from 'svelte';
 	import { fade, fly, scale } from 'svelte/transition';
 	import { cubicOut } from 'svelte/easing';
 	import type { PageData } from './$types';
@@ -43,6 +43,8 @@
 		onConfirm: () => Promise<void>;
 	} | null>(null);
 	let confirmBusy = $state(false);
+	let markdownEditorRef: MarkdownEditor | undefined = $state();
+	let searchReturnEl: HTMLElement | null = null;
 
 	// Auto-save debounce state
 	let pendingSaveNoteId: string | null = null;
@@ -112,9 +114,11 @@
 			const mod = e.metaKey || e.ctrlKey;
 			if (mod && e.key.toLowerCase() === 'k') {
 				e.preventDefault();
-				sidebarPeek = false;
-				mobileSidebarOpen = false;
-				searchOpen = !searchOpen;
+				if (searchOpen) {
+					closeSearchModal();
+				} else {
+					openSearchModal();
+				}
 			} else if (mod && e.key.toLowerCase() === 's') {
 				e.preventDefault();
 				void flushPendingSave();
@@ -184,9 +188,28 @@
 	}
 
 	function openSearchModal() {
+		const active = document.activeElement;
+		searchReturnEl =
+			active instanceof HTMLElement && active.matches('input[aria-label="Note title"]')
+				? active
+				: null;
 		sidebarPeek = false;
 		mobileSidebarOpen = false;
 		searchOpen = true;
+	}
+
+	function closeSearchModal(noteSelected = false) {
+		if (!searchOpen && !noteSelected) return;
+		searchOpen = false;
+		const returnTarget = noteSelected ? null : searchReturnEl;
+		searchReturnEl = null;
+		void tick().then(() => {
+			if (returnTarget && returnTarget.isConnected) {
+				returnTarget.focus();
+			} else {
+				markdownEditorRef?.focusEditor();
+			}
+		});
 	}
 
 	function expandFolderAndAncestors(folderId: string | null) {
@@ -712,6 +735,7 @@
 	<!-- Main Note Editor / Live Preview Pane -->
 	<div class="flex h-full min-w-0 flex-1">
 		<MarkdownEditor
+			bind:this={markdownEditorRef}
 			note={selectedNote}
 			{folders}
 			mode={editorMode}
@@ -746,8 +770,13 @@
 	notes={activeNotes}
 	{folders}
 	{selectedNoteId}
-	onClose={() => (searchOpen = false)}
-	onSelectNote={handleSelectNote}
+	onClose={() => closeSearchModal(false)}
+	onSelectNote={async (noteId) => {
+		closeSearchModal(true);
+		await handleSelectNote(noteId);
+		await tick();
+		markdownEditorRef?.focusEditor();
+	}}
 />
 
 <!-- Confirmation Dialog -->

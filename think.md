@@ -3,16 +3,8 @@ I think this might be good enough to be a real app i can even charge for it.
 And I'll still make it open-source.
 Before doing that make auto-focus an option in settings.
 
-Do for following tasks for this notes app:
-- Remove the dot from the Mode indicator.
-- Change the cmd+k menu to show op on the center, this will also make things
-  easier for when i press cmd+k when the side bar is closed. and when listing
-  the notes show the folder more clearly.
-- The notification for thins like 2 links yanked, looks ugly fix it and make
-  it more minimal. And the notifications get hidden behind the edit menu sometime.
 - There seem to be some extra padding for element in the edit mode compared to
   view mode.
-- Move all the icons to a separate dir instead of inline-ing them.
 
 Now do these:
 - When the page loads i see the create note page for a second because the
