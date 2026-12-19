@@ -1,6 +1,6 @@
 import type { Handle } from '@sveltejs/kit/hooks';
 import { building } from '$app/env';
-import { auth } from '#lib/server/auth.ts';
+import { createAuth } from '#lib/server/auth.ts';
 import { svelteKitHandler } from 'better-auth/svelte-kit';
 
 const PWA_STATIC_PREFIXES = ['/icons/', '/splash/'];
@@ -19,6 +19,10 @@ const handleBetterAuth: Handle = async ({ event, resolve }) => {
 	) {
 		return resolve(event);
 	}
+
+	// Instantiate Better Auth per request so Cloudflare D1 bindings never leak across isolates
+	const auth = createAuth();
+	event.locals.auth = auth;
 
 	// Better Auth handles its own session/cookie lifecycle under /api/auth/*
 	if (pathname.startsWith('/api/auth/')) {

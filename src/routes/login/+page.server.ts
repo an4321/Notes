@@ -1,6 +1,6 @@
 import { fail, redirect } from '@sveltejs/kit';
 import type { Actions, PageServerLoad } from './$types';
-import { auth, githubAuthEnabled } from '#lib/server/auth.ts';
+import { createAuth, isGithubAuthEnabled } from '#lib/server/auth.ts';
 import { APIError } from 'better-auth/api';
 
 export const load: PageServerLoad = ({ locals }) => {
@@ -9,12 +9,12 @@ export const load: PageServerLoad = ({ locals }) => {
 	}
 
 	return {
-		githubAuthEnabled
+		githubAuthEnabled: isGithubAuthEnabled()
 	};
 };
 
 export const actions: Actions = {
-	signIn: async ({ request }) => {
+	signIn: async ({ locals, request }) => {
 		const formData = await request.formData();
 		const email = String(formData.get('email') ?? '').trim();
 		const password = String(formData.get('password') ?? '');
@@ -28,6 +28,7 @@ export const actions: Actions = {
 		}
 
 		try {
+			const auth = locals.auth ?? createAuth();
 			await auth.api.signInEmail({
 				body: { email, password },
 				headers: request.headers
@@ -45,7 +46,7 @@ export const actions: Actions = {
 		redirect(302, '/');
 	},
 
-	signUp: async ({ request }) => {
+	signUp: async ({ locals, request }) => {
 		const formData = await request.formData();
 		const name = String(formData.get('name') ?? '').trim();
 		const email = String(formData.get('email') ?? '').trim();
@@ -70,6 +71,7 @@ export const actions: Actions = {
 		}
 
 		try {
+			const auth = locals.auth ?? createAuth();
 			await auth.api.signUpEmail({
 				body: { name, email, password },
 				headers: request.headers
@@ -90,14 +92,15 @@ export const actions: Actions = {
 		redirect(302, '/');
 	},
 
-	signInGithub: async ({ request }) => {
-		if (!githubAuthEnabled) {
+	signInGithub: async ({ locals, request }) => {
+		if (!isGithubAuthEnabled()) {
 			return fail(400, {
 				mode: 'signin' as const,
 				error: 'GitHub sign-in is not configured.'
 			});
 		}
 
+		const auth = locals.auth ?? createAuth();
 		const result = await auth.api.signInSocial({
 			body: {
 				provider: 'github',

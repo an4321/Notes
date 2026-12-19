@@ -55,17 +55,44 @@ test('full Apple Notes workflow: auth, nested folders, markdown preview, trash r
 	await firstCheckbox.click();
 	await expect(firstCheckbox).toBeChecked();
 
-	// Wait for auto-save to finish
-	await expect(page.getByText('Saved', { exact: true })).toBeVisible({ timeout: 5000 });
+	// Wait for auto-save to finish (status hides once saved)
+	await expect(page.getByText('Saving…', { exact: true })).toBeHidden({ timeout: 5000 });
+	await expect(page.getByText('Saved', { exact: true })).toHaveCount(0);
 
-	// 5. Open settings menu in sidebar, toggle Dark mode, and verify persistence across reload
+	// 5. Open settings menu in sidebar, toggle Dark mode and Accent Color, and verify persistence across reload
 	await page.getByRole('button', { name: 'Settings' }).click();
-	await page.getByRole('group', { name: 'Color theme' }).getByRole('button', { name: 'Dark' }).click();
+	await page
+		.getByRole('group', { name: 'Color theme' })
+		.getByRole('button', { name: 'Dark' })
+		.click();
 	await expect(page.locator('html')).toHaveClass(/dark/);
+
+	const accentGroup = page.getByRole('radiogroup', { name: 'Accent color' });
+	await accentGroup.getByRole('radio', { name: 'Green' }).click();
+	await expect(page.locator('html')).toHaveAttribute('data-accent', 'green');
+	await expect(page.locator('html')).toHaveAttribute('data-accent-pref', 'green');
 
 	await page.reload();
 	await expect(page.locator('html')).toHaveClass(/dark/);
+	await expect(page.locator('html')).toHaveAttribute('data-accent', 'green');
+	await expect(page.locator('html')).toHaveAttribute('data-accent-pref', 'green');
 	await expect(page.getByText('Sprint Plan').first()).toBeVisible();
+
+	// 5b. Switch accent to Random and verify it picks a new random accent on reload
+	await page.getByRole('button', { name: 'Settings' }).click();
+	await page
+		.getByRole('radiogroup', { name: 'Accent color' })
+		.getByRole('radio', { name: 'Random' })
+		.click();
+	await expect(page.locator('html')).toHaveAttribute('data-accent-pref', 'random');
+	const firstRandomAccent = await page.locator('html').getAttribute('data-accent');
+	expect(firstRandomAccent).toMatch(/^(yellow|orange|red|pink|purple|blue|green)$/);
+
+	await page.reload();
+	await expect(page.locator('html')).toHaveAttribute('data-accent-pref', 'random');
+	const secondRandomAccent = await page.locator('html').getAttribute('data-accent');
+	expect(secondRandomAccent).toMatch(/^(yellow|orange|red|pink|purple|blue|green)$/);
+	expect(secondRandomAccent).not.toBe(firstRandomAccent);
 
 	// 6. Soft-delete note via sidebar options menu -> expand Recently Deleted -> Recover
 	const sprintNoteRow = page.getByRole('tree', { name: 'Folders' }).getByText('Sprint Plan');

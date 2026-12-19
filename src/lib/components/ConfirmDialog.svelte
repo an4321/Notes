@@ -88,9 +88,9 @@
 							busy = false;
 						}
 					}}
-					class="rounded-lg px-4 py-2 text-sm font-semibold text-white transition disabled:opacity-50 {modal.destructive
-						? 'bg-[var(--notes-danger-solid)] hover:bg-[var(--notes-danger-solid-hover)]'
-						: 'bg-[var(--notes-accent)] hover:bg-[var(--notes-accent-hover)] dark:text-[#1c1c1e]'}"
+					class="rounded-lg px-4 py-2 text-sm font-semibold transition disabled:opacity-50 {modal.destructive
+						? 'bg-[var(--notes-danger-solid)] text-white hover:bg-[var(--notes-danger-solid-hover)]'
+						: 'bg-[var(--notes-accent)] text-[var(--notes-accent-foreground)] hover:bg-[var(--notes-accent-hover)]'}"
 				>
 					{busy ? 'Working…' : modal.confirmLabel}
 				</button>

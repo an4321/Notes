@@ -47,7 +47,9 @@
 		<div
 			class="mb-4 flex h-16 w-16 flex-col overflow-hidden rounded-[18px] border border-black/10 bg-white shadow-xl shadow-black/10 dark:border-white/10 dark:bg-[#2a2a2e] dark:shadow-black/50"
 		>
-			<div class="h-5 w-full bg-gradient-to-b from-[#facc15] to-[#eab308]"></div>
+			<div
+				class="h-5 w-full bg-gradient-to-b from-[var(--notes-accent-brand-from)] to-[var(--notes-accent-brand-to)]"
+			></div>
 			<div class="flex flex-1 flex-col justify-center gap-1.5 px-3">
 				<div class="h-[2.5px] w-full rounded-full bg-black/20 dark:bg-white/25"></div>
 				<div class="h-[2.5px] w-4/5 rounded-full bg-black/18 dark:bg-white/22"></div>

@@ -126,13 +126,9 @@
 	content: '';
 	width: 0.34rem;
 	height: 0.6rem;
-	border: solid #ffffff;
+	border: solid var(--notes-accent-foreground);
 	border-width: 0 2px 2px 0;
 	transform: rotate(45deg) translate(-0.5px, -1px);
-}
-
-.dark .notes-markdown li.task-item input[type='checkbox']:checked::after {
-	border-color: #1c1c1e;
 }
 
 .notes-markdown li.task-item.is-checked > span {

@@ -40,7 +40,7 @@
 
 .magpie-cm-host .cm-fat-cursor {
 	background: color-mix(in srgb, var(--notes-accent) 75%, transparent) !important;
-	color: #1c1c1e !important;
+	color: var(--notes-accent-foreground) !important;
 }
 
 .magpie-cm-host .cm-selectionBackground,
@@ -50,12 +50,8 @@
 }
 
 .magpie-cm-host .cm-text-selection {
-	background-color: rgba(217, 155, 0, 0.28);
+	background-color: var(--notes-accent-selection);
 	border-radius: 2px;
-}
-
-.dark .magpie-cm-host .cm-text-selection {
-	background-color: rgba(245, 194, 49, 0.3);
 }
 
 .magpie-cm-host .cm-placeholder {
@@ -309,13 +305,9 @@
 	content: '';
 	width: 0.32rem;
 	height: 0.56rem;
-	border: solid #ffffff;
+	border: solid var(--notes-accent-foreground);
 	border-width: 0 2px 2px 0;
 	transform: rotate(45deg) translate(-0.5px, -1px);
-}
-
-.dark .magpie-cm-host .cm-md-checkbox:checked::after {
-	border-color: #1c1c1e;
 }
 
 .magpie-cm-host .cm-md-task-done {

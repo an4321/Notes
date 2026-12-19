@@ -314,7 +314,7 @@
 			<button
 				type="button"
 				onclick={onCreateNote}
-				class="mt-4 rounded-lg bg-[var(--notes-accent)] px-4 py-2 text-sm font-semibold text-white shadow-xs transition hover:bg-[var(--notes-accent-hover)] dark:text-[#1c1c1e]"
+				class="mt-4 rounded-lg bg-[var(--notes-accent)] px-4 py-2 text-sm font-semibold text-[var(--notes-accent-foreground)] shadow-xs transition hover:bg-[var(--notes-accent-hover)]"
 			>
 				Create New Note
 			</button>
@@ -334,7 +334,7 @@
 				<button
 					type="button"
 					onclick={onRestore}
-					class="rounded-lg bg-[var(--notes-accent)] px-3 py-1.5 text-xs font-semibold text-white transition hover:bg-[var(--notes-accent-hover)] dark:text-[#1c1c1e]"
+					class="rounded-lg bg-[var(--notes-accent)] px-3 py-1.5 text-xs font-semibold text-[var(--notes-accent-foreground)] transition hover:bg-[var(--notes-accent-hover)]"
 				>
 					Recover Note
 				</button>
@@ -375,7 +375,7 @@
 							<button
 								type="button"
 								onclick={onRetryLoad}
-								class="rounded-lg bg-[var(--notes-accent)] px-3.5 py-1.5 text-xs font-semibold text-white transition hover:bg-[var(--notes-accent-hover)] dark:text-[#1c1c1e]"
+								class="rounded-lg bg-[var(--notes-accent)] px-3.5 py-1.5 text-xs font-semibold text-[var(--notes-accent-foreground)] transition hover:bg-[var(--notes-accent-hover)]"
 							>
 								Retry
 							</button>
@@ -401,26 +401,26 @@
 						<span>·</span>
 						<span>{stats.words} {stats.words === 1 ? 'word' : 'words'}</span>
 					{/if}
-					<span>·</span>
-					<span class="inline-flex items-center gap-1">
-						{#if noteLoading}
-							<span class="h-1.5 w-1.5 animate-pulse rounded-full bg-[var(--notes-accent)]"></span>
-							Loading…
-						{:else if saveState === 'saving'}
-							<span class="h-1.5 w-1.5 animate-pulse rounded-full bg-[var(--notes-accent)]"></span>
-							Saving…
-						{:else if saveState === 'error'}
-							<button
-								type="button"
-								onclick={onSaveNow}
-								class="text-[var(--notes-danger)] hover:underline"
-							>
-								Save failed — Retry
-							</button>
-						{:else}
-							Saved
-						{/if}
-					</span>
+					{#if noteLoading || saveState === 'saving' || saveState === 'error'}
+						<span>·</span>
+						<span class="inline-flex items-center gap-1">
+							{#if noteLoading}
+								<span class="h-1.5 w-1.5 animate-pulse rounded-full bg-[var(--notes-accent)]"></span>
+								Loading…
+							{:else if saveState === 'saving'}
+								<span class="h-1.5 w-1.5 animate-pulse rounded-full bg-[var(--notes-accent)]"></span>
+								Saving
+							{:else}
+								<button
+									type="button"
+									onclick={onSaveNow}
+									class="text-[var(--notes-danger)] hover:underline"
+								>
+									Save failed — Retry
+								</button>
+							{/if}
+						</span>
+					{/if}
 				</div>
 
 				<!-- Title -->
@@ -471,7 +471,7 @@
 							<button
 								type="button"
 								onclick={onRetryLoad}
-								class="rounded-lg bg-[var(--notes-accent)] px-3.5 py-1.5 text-xs font-semibold text-white transition hover:bg-[var(--notes-accent-hover)] dark:text-[#1c1c1e]"
+								class="rounded-lg bg-[var(--notes-accent)] px-3.5 py-1.5 text-xs font-semibold text-[var(--notes-accent-foreground)] transition hover:bg-[var(--notes-accent-hover)]"
 							>
 								Retry
 							</button>

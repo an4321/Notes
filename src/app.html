@@ -95,6 +95,30 @@
 					if (themeMeta) {
 						themeMeta.setAttribute('content', isDark ? '#1e1e20' : '#ffffff');
 					}
+
+					var accents = ['yellow', 'orange', 'red', 'pink', 'purple', 'blue', 'green'];
+					var savedAccent = localStorage.getItem('magpie-accent') || 'yellow';
+					var accentPref =
+						savedAccent === 'random' || accents.indexOf(savedAccent) !== -1
+							? savedAccent
+							: 'yellow';
+					var resolvedAccent = accentPref;
+					if (accentPref === 'random') {
+						var lastRandom = null;
+						try {
+							lastRandom = sessionStorage.getItem('magpie-accent-last-random');
+						} catch (err) {}
+						var pool = accents.filter(function (c) {
+							return c !== lastRandom;
+						});
+						if (pool.length === 0) pool = accents;
+						resolvedAccent = pool[Math.floor(Math.random() * pool.length)];
+						try {
+							sessionStorage.setItem('magpie-accent-last-random', resolvedAccent);
+						} catch (err) {}
+					}
+					document.documentElement.dataset.accent = resolvedAccent;
+					document.documentElement.dataset.accentPref = accentPref;
 				} catch (e) {}
 			})();
 		</script>

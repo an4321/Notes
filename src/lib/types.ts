@@ -30,3 +30,4 @@ export interface UserSummary {
 
 export type EditorMode = 'edit' | 'view';
 export type ThemePreference = 'light' | 'dark' | 'system';
+export type { AccentColor, AccentPreference } from './accent.ts';

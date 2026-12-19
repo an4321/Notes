@@ -62,9 +62,9 @@
 	<div
 		class="w-full max-w-[400px] overflow-hidden rounded-2xl border border-[var(--notes-border)] bg-[var(--notes-editor)] shadow-xl shadow-black/5 dark:shadow-black/35"
 	>
-		<!-- Apple Notes signature yellow top cap -->
+		<!-- Signature accent top cap -->
 		<div
-			class="h-2.5 w-full bg-gradient-to-r from-[#eab308] via-[#f5c231] to-[#d99b00]"
+			class="h-2.5 w-full bg-gradient-to-r from-[var(--notes-accent-brand-to)] via-[var(--notes-accent-brand-from)] to-[var(--notes-accent)]"
 			aria-hidden="true"
 		></div>
 
@@ -74,7 +74,9 @@
 				<div
 					class="mb-3.5 flex h-14 w-14 flex-col overflow-hidden rounded-2xl border border-black/10 bg-white shadow-md dark:border-white/10 dark:bg-[#2a2a2e]"
 				>
-					<div class="h-4 w-full bg-gradient-to-b from-[#facc15] to-[#eab308]"></div>
+					<div
+						class="h-4 w-full bg-gradient-to-b from-[var(--notes-accent-brand-from)] to-[var(--notes-accent-brand-to)]"
+					></div>
 					<div class="flex flex-1 flex-col justify-center gap-1.5 px-2.5">
 						<div class="h-[2px] w-full rounded bg-black/15 dark:bg-white/25"></div>
 						<div class="h-[2px] w-4/5 rounded bg-black/15 dark:bg-white/25"></div>
@@ -201,7 +203,7 @@
 				<button
 					type="submit"
 					disabled={submitting}
-					class="mt-2 w-full rounded-lg bg-[var(--notes-accent)] px-4 py-2.5 text-[15px] font-semibold text-white shadow-xs transition hover:bg-[var(--notes-accent-hover)] disabled:opacity-60 dark:text-[#1c1c1e]"
+					class="mt-2 w-full rounded-lg bg-[var(--notes-accent)] px-4 py-2.5 text-[15px] font-semibold text-[var(--notes-accent-foreground)] shadow-xs transition hover:bg-[var(--notes-accent-hover)] disabled:opacity-60"
 				>
 					{#if submitting}
 						{mode === 'signin' ? 'Signing in…' : 'Creating account…'}

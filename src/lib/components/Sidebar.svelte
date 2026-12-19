@@ -2,9 +2,18 @@
 	import { enhance } from '$app/forms';
 	import { fly, slide } from 'svelte/transition';
 	import { cubicOut } from 'svelte/easing';
-	import type { FolderDTO, NoteDTO, ThemePreference, UserSummary } from '#lib/types.ts';
+	import type {
+		AccentColor,
+		AccentPreference,
+		FolderDTO,
+		NoteDTO,
+		ThemePreference,
+		UserSummary
+	} from '#lib/types.ts';
+	import { ACCENT_OPTIONS, getAccentLabel } from '#lib/accent.ts';
 	import { daysRemainingInTrash } from '#lib/dates.ts';
 	import {
+		CheckIcon,
 		ChevronRightIcon,
 		CloseIcon,
 		ComposeIcon,
@@ -16,6 +25,7 @@
 		RestoreIcon,
 		SearchIcon,
 		SettingsIcon,
+		ShuffleIcon,
 		SignOutIcon,
 		TrashIcon
 	} from '#lib/icons/index.ts';
@@ -30,6 +40,8 @@
 		selectedNoteId: string | null;
 		expandedIds: Set<string>;
 		themePreference: ThemePreference;
+		accentPreference: AccentPreference;
+		activeAccent: AccentColor;
 		vimEnabled: boolean;
 		fullWidth?: boolean;
 		safeArea?: boolean;
@@ -50,6 +62,7 @@
 		onPermanentDeleteNote: (note: NoteDTO) => void;
 		onEmptyTrash: () => void;
 		onChangeTheme: (pref: ThemePreference) => void;
+		onChangeAccent: (pref: AccentPreference) => void;
 		onToggleVim: () => void;
 	}
 
@@ -62,6 +75,8 @@
 		selectedNoteId,
 		expandedIds,
 		themePreference,
+		accentPreference,
+		activeAccent,
 		vimEnabled,
 		fullWidth = false,
 		safeArea = true,
@@ -82,6 +97,7 @@
 		onPermanentDeleteNote,
 		onEmptyTrash,
 		onChangeTheme,
+		onChangeAccent,
 		onToggleVim
 	}: Props = $props();
 
@@ -313,7 +329,9 @@
 			<div
 				class="flex h-8.5 w-8.5 flex-col overflow-hidden rounded-lg border border-black/10 bg-white shadow-2xs md:h-7 md:w-7 dark:border-white/10 dark:bg-[#2a2a2e]"
 			>
-				<div class="h-3 w-full bg-gradient-to-b from-[#facc15] to-[#eab308] md:h-2.5"></div>
+				<div
+					class="h-3 w-full bg-gradient-to-b from-[var(--notes-accent-brand-from)] to-[var(--notes-accent-brand-to)] md:h-2.5"
+				></div>
 				<div class="flex flex-1 flex-col justify-center gap-0.5 px-1.5 md:px-1">
 					<div class="h-[1.5px] w-full rounded bg-black/20 dark:bg-white/30"></div>
 					<div class="h-[1.5px] w-2/3 rounded bg-black/20 dark:bg-white/30"></div>
@@ -411,7 +429,7 @@
 						<button
 							type="submit"
 							disabled={creatingBusy || !newFolderName.trim()}
-							class="rounded-md bg-[var(--notes-accent)] px-3.5 py-1.5 text-sm font-medium text-white transition hover:bg-[var(--notes-accent-hover)] disabled:opacity-50 md:px-3 md:text-xs dark:text-[#1c1c1e]"
+							class="rounded-md bg-[var(--notes-accent)] px-3.5 py-1.5 text-sm font-medium text-[var(--notes-accent-foreground)] transition hover:bg-[var(--notes-accent-hover)] disabled:opacity-50 md:px-3 md:text-xs"
 						>
 							Add
 						</button>
@@ -733,7 +751,7 @@
 
 				<div class="mb-3 h-px bg-[var(--notes-border-subtle)]"></div>
 
-				<div class="mb-2.5">
+				<div class="mb-3">
 					<div class="mb-2 px-1 text-[13px] font-medium text-[var(--notes-text-muted)] md:text-xs">
 						Appearance
 					</div>
@@ -753,6 +771,66 @@
 								{label}
 							</button>
 						{/each}
+					</div>
+				</div>
+
+				<div class="mb-2.5">
+					<div class="mb-2 flex items-center justify-between px-1 text-[13px] md:text-xs">
+						<span class="font-medium text-[var(--notes-text-muted)]">Accent Color</span>
+						<span class="text-[var(--notes-text-secondary)]">
+							{accentPreference === 'random'
+								? `Random · ${getAccentLabel(activeAccent)}`
+								: getAccentLabel(activeAccent)}
+						</span>
+					</div>
+					<div
+						class="flex items-center justify-between rounded-xl bg-[var(--notes-surface)] px-2.5 py-2 md:rounded-lg md:px-2 md:py-1.5"
+						role="radiogroup"
+						aria-label="Accent color"
+					>
+						{#each ACCENT_OPTIONS as option (option.id)}
+							{@const isSelected = accentPreference === option.id}
+							<button
+								type="button"
+								role="radio"
+								aria-checked={isSelected}
+								aria-label={option.label}
+								title={option.label}
+								onclick={() => onChangeAccent(option.id)}
+								style="--swatch-light: {option.swatchLight}; --swatch-dark: {option.swatchDark};"
+								class="relative flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-[var(--swatch-light)] transition-transform hover:scale-110 active:scale-95 md:h-5.5 md:w-5.5 lg:h-6 lg:w-6 dark:bg-[var(--swatch-dark)] {isSelected
+									? 'ring-2 ring-[var(--notes-text)] ring-offset-2 ring-offset-[var(--notes-surface)]'
+									: 'ring-1 ring-black/10 dark:ring-white/15'}"
+							>
+								{#if isSelected}
+									<CheckIcon
+										class="h-3.5 w-3.5 text-white md:h-3 md:w-3 dark:text-[#1c1c1e]"
+										strokeWidth={3}
+									/>
+								{/if}
+							</button>
+						{/each}
+
+						<button
+							type="button"
+							role="radio"
+							aria-checked={accentPreference === 'random'}
+							aria-label="Random"
+							title={accentPreference === 'random'
+								? 'Random (click to shuffle now)'
+								: 'Random (changes on every reload)'}
+							onclick={() => onChangeAccent('random')}
+							style="background: conic-gradient(from 0deg, #f5c231, #fb923c, #f87171, #f472b6, #a78bfa, #60a5fa, #4ade80, #f5c231);"
+							class="relative flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-white transition-transform hover:scale-110 active:scale-95 md:h-5.5 md:w-5.5 lg:h-6 lg:w-6 {accentPreference ===
+							'random'
+								? 'ring-2 ring-[var(--notes-text)] ring-offset-2 ring-offset-[var(--notes-surface)]'
+								: 'ring-1 ring-black/10 dark:ring-white/15'}"
+						>
+							<ShuffleIcon
+								class="h-3.5 w-3.5 drop-shadow-[0_1px_1.5px_rgba(0,0,0,0.65)] md:h-3 md:w-3"
+								strokeWidth={2.6}
+							/>
+						</button>
 					</div>
 				</div>
 
@@ -813,7 +891,7 @@
 							/>
 						{:else}
 							<div
-								class="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-[var(--notes-accent)] text-sm font-semibold text-white shadow-2xs ring-1 ring-black/10 dark:text-[#1c1c1e] dark:ring-white/15"
+								class="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-[var(--notes-accent)] text-sm font-semibold text-[var(--notes-accent-foreground)] shadow-2xs ring-1 ring-black/10 dark:ring-white/15"
 							>
 								{userInitials}
 							</div>
@@ -865,7 +943,7 @@
 						/>
 					{:else}
 						<div
-							class="flex h-8.5 w-8.5 shrink-0 items-center justify-center rounded-full bg-[var(--notes-accent)] text-[13px] font-semibold text-white shadow-2xs ring-1 ring-black/10 dark:text-[#1c1c1e] dark:ring-white/15"
+							class="flex h-8.5 w-8.5 shrink-0 items-center justify-center rounded-full bg-[var(--notes-accent)] text-[13px] font-semibold text-[var(--notes-accent-foreground)] shadow-2xs ring-1 ring-black/10 dark:ring-white/15"
 						>
 							{userInitials}
 						</div>

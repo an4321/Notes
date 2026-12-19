@@ -3,7 +3,23 @@
 	import { fade, fly } from 'svelte/transition';
 	import { cubicOut } from 'svelte/easing';
 	import type { PageData } from './$types';
-	import type { EditorMode, FolderDTO, NoteDTO, ThemePreference } from '#lib/types.ts';
+	import type {
+		AccentColor,
+		AccentPreference,
+		EditorMode,
+		FolderDTO,
+		NoteDTO,
+		ThemePreference
+	} from '#lib/types.ts';
+	import {
+		ACCENT_LAST_RANDOM_KEY,
+		ACCENT_STORAGE_KEY,
+		DEFAULT_ACCENT,
+		applyAccentToDocument,
+		isAccentColor,
+		isAccentPreference,
+		pickRandomAccent
+	} from '#lib/accent.ts';
 	import {
 		addFolderAncestors,
 		buildDescendantsByFolder,
@@ -50,6 +66,8 @@
 	let loadingNoteId = $state<string | null>(null);
 	let failedLoadNoteId = $state<string | null>(null);
 	let themePreference = $state<ThemePreference>('system');
+	let accentPreference = $state<AccentPreference>(DEFAULT_ACCENT);
+	let activeAccent = $state<AccentColor>(DEFAULT_ACCENT);
 	let vimEnabled = $state(false);
 
 	let toast = $state<{ message: string; undo?: () => void } | null>(null);
@@ -106,6 +124,21 @@
 		}
 	}
 
+	function applyAccent(pref: AccentPreference) {
+		accentPreference = pref;
+		const resolved = pref === 'random' ? pickRandomAccent(activeAccent) : pref;
+		activeAccent = resolved;
+		applyAccentToDocument(pref, resolved);
+		try {
+			localStorage.setItem(ACCENT_STORAGE_KEY, pref);
+			if (pref === 'random') {
+				sessionStorage.setItem(ACCENT_LAST_RANDOM_KEY, resolved);
+			}
+		} catch {
+			// ignore storage errors
+		}
+	}
+
 	onMount(() => {
 		try {
 			const savedPref = localStorage.getItem('magpie-theme') as ThemePreference | null;
@@ -114,6 +147,27 @@
 					? savedPref
 					: 'system'
 			);
+
+			const savedAccent = localStorage.getItem(ACCENT_STORAGE_KEY);
+			const nextAccentPref: AccentPreference = isAccentPreference(savedAccent)
+				? savedAccent
+				: DEFAULT_ACCENT;
+			const domAccent = document.documentElement.dataset.accent;
+			let resolvedAccent: AccentColor;
+			if (nextAccentPref === 'random') {
+				if (isAccentColor(domAccent)) {
+					resolvedAccent = domAccent;
+				} else {
+					const lastRandom = sessionStorage.getItem(ACCENT_LAST_RANDOM_KEY);
+					resolvedAccent = pickRandomAccent(isAccentColor(lastRandom) ? lastRandom : null);
+					sessionStorage.setItem(ACCENT_LAST_RANDOM_KEY, resolvedAccent);
+				}
+			} else {
+				resolvedAccent = nextAccentPref;
+			}
+			accentPreference = nextAccentPref;
+			activeAccent = resolvedAccent;
+			applyAccentToDocument(nextAccentPref, resolvedAccent);
 
 			const savedMode = localStorage.getItem('magpie-editor-mode') as EditorMode | null;
 			editorMode = savedMode === 'edit' || savedMode === 'view' ? savedMode : 'edit';
@@ -690,6 +744,8 @@
 		{selectedNoteId}
 		{expandedIds}
 		{themePreference}
+		{accentPreference}
+		{activeAccent}
 		{vimEnabled}
 		fullWidth={opts.fullWidth}
 		safeArea={opts.safeArea}
@@ -716,6 +772,7 @@
 		onPermanentDeleteNote={handleRequestPermanentDelete}
 		onEmptyTrash={handleRequestEmptyTrash}
 		onChangeTheme={applyTheme}
+		onChangeAccent={applyAccent}
 		onToggleVim={handleToggleVim}
 	/>
 {/snippet}

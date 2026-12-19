@@ -1,5 +1,5 @@
 import { and, asc, desc, eq, inArray, isNotNull, isNull, lt, or, sql } from 'drizzle-orm';
-import { db } from '#lib/server/db/index.ts';
+import { getDb, type AppDatabase } from '#lib/server/db/index.ts';
 import { folder, note } from '#lib/server/db/schema.ts';
 import { stripMarkdown } from '#lib/markdown.ts';
 import type { FolderDTO, NoteDTO } from '#lib/types.ts';
@@ -94,6 +94,7 @@ function greet(name: string) {
 Deleted notes stay safely in **Recently Deleted** for 30 days so you can recover them anytime.`;
 
 export async function ensureUserWorkspace(userId: string): Promise<FolderDTO> {
+	const db = getDb();
 	const [existingDefault] = await db
 		.select()
 		.from(folder)
@@ -104,60 +105,57 @@ export async function ensureUserWorkspace(userId: string): Promise<FolderDTO> {
 		return serializeFolder(existingDefault);
 	}
 
+	const existingFolders = await db
+		.select({ id: folder.id })
+		.from(folder)
+		.where(eq(folder.userId, userId))
+		.limit(1);
+
+	const now = new Date();
+	const defaultFolderId = crypto.randomUUID();
+
 	try {
-		return await db.transaction(async (tx) => {
-			const existingFolders = await tx
-				.select()
-				.from(folder)
-				.where(eq(folder.userId, userId))
-				.orderBy(asc(folder.sortOrder), asc(folder.createdAt));
+		if (existingFolders.length === 0) {
+			const personalFolderId = crypto.randomUUID();
+			const ideasFolderId = crypto.randomUUID();
 
-			const defaultFolder = existingFolders.find((f) => f.isDefault);
-			if (defaultFolder) {
-				return serializeFolder(defaultFolder);
-			}
-
-			// Brand-new account or missing default folder
-			const now = new Date();
-			const [createdDefault] = await tx
-				.insert(folder)
-				.values({
-					userId,
-					name: 'Notes',
-					isDefault: true,
-					sortOrder: 0,
-					createdAt: now,
-					updatedAt: now
-				})
-				.returning();
-
-			if (existingFolders.length === 0) {
-				const [personalFolder] = await tx
+			// D1 does not support SQL BEGIN/COMMIT; db.batch executes atomically in a single transaction
+			const [createdDefaults] = await db.batch([
+				db
 					.insert(folder)
 					.values({
+						id: defaultFolderId,
 						userId,
-						name: 'Personal',
-						isDefault: false,
-						sortOrder: 1,
-						createdAt: new Date(now.getTime() + 1),
-						updatedAt: new Date(now.getTime() + 1)
+						name: 'Notes',
+						isDefault: true,
+						sortOrder: 0,
+						createdAt: now,
+						updatedAt: now
 					})
-					.returning();
-
-				await tx.insert(folder).values({
+					.returning(),
+				db.insert(folder).values({
+					id: personalFolderId,
 					userId,
-					parentId: personalFolder.id,
+					name: 'Personal',
+					isDefault: false,
+					sortOrder: 1,
+					createdAt: new Date(now.getTime() + 1),
+					updatedAt: new Date(now.getTime() + 1)
+				}),
+				db.insert(folder).values({
+					id: ideasFolderId,
+					userId,
+					parentId: personalFolderId,
 					name: 'Ideas',
 					isDefault: false,
 					sortOrder: 0,
 					createdAt: new Date(now.getTime() + 2),
 					updatedAt: new Date(now.getTime() + 2)
-				});
-
-				await tx.insert(note).values([
+				}),
+				db.insert(note).values([
 					{
 						userId,
-						folderId: createdDefault.id,
+						folderId: defaultFolderId,
 						title: 'Welcome to Magpie Notes',
 						content: WELCOME_NOTE_CONTENT,
 						isPinned: true,
@@ -166,18 +164,33 @@ export async function ensureUserWorkspace(userId: string): Promise<FolderDTO> {
 					},
 					{
 						userId,
-						folderId: personalFolder.id,
+						folderId: personalFolderId,
 						title: 'Reading & Project Checklist',
 						content: `Keep track of books, side projects, and weekly goals here.\n\n### This Week\n- [ ] Outline Q1 milestones\n- [ ] Clean up bookmarks & references\n- [x] Set up Magpie Notes workspace\n\n### Notes\nAdd subfolders under **Personal** by hovering over any folder in the sidebar and clicking the **+** button.`,
 						isPinned: false,
 						createdAt: new Date(now.getTime() - 1000 * 60 * 45),
 						updatedAt: new Date(now.getTime() - 1000 * 60 * 45)
 					}
-				]);
-			}
+				])
+			]);
 
-			return serializeFolder(createdDefault);
-		});
+			return serializeFolder(createdDefaults[0]);
+		}
+
+		const [createdDefault] = await db
+			.insert(folder)
+			.values({
+				id: defaultFolderId,
+				userId,
+				name: 'Notes',
+				isDefault: true,
+				sortOrder: 0,
+				createdAt: now,
+				updatedAt: now
+			})
+			.returning();
+
+		return serializeFolder(createdDefault);
 	} catch (err) {
 		// Handle concurrent first-load unique-index race gracefully
 		const [racedDefault] = await db
@@ -193,13 +206,14 @@ export async function ensureUserWorkspace(userId: string): Promise<FolderDTO> {
 }
 
 export async function purgeExpiredTrash(userId: string): Promise<void> {
+	const db = getDb();
 	const cutoff = new Date(Date.now() - THIRTY_DAYS_MS);
 	await db
 		.delete(note)
 		.where(and(eq(note.userId, userId), isNotNull(note.deletedAt), lt(note.deletedAt, cutoff)));
 }
 
-function queryFolderRows(userId: string) {
+function queryFolderRows(db: AppDatabase, userId: string) {
 	return db
 		.select()
 		.from(folder)
@@ -207,7 +221,7 @@ function queryFolderRows(userId: string) {
 		.orderBy(desc(folder.isDefault), asc(folder.sortOrder), asc(folder.name));
 }
 
-function queryNoteSummaryRows(userId: string) {
+function queryNoteSummaryRows(db: AppDatabase, userId: string) {
 	return db
 		.select({
 			id: note.id,
@@ -225,15 +239,17 @@ function queryNoteSummaryRows(userId: string) {
 }
 
 export async function listUserFolders(userId: string): Promise<FolderDTO[]> {
-	let folders = await queryFolderRows(userId);
+	const db = getDb();
+	let folders = await queryFolderRows(db, userId);
 	if (!folders.some((f) => f.isDefault)) {
 		await ensureUserWorkspace(userId);
-		folders = await queryFolderRows(userId);
+		folders = await queryFolderRows(db, userId);
 	}
 	return folders.map(serializeFolder);
 }
 
 export async function listUserNotes(userId: string): Promise<NoteDTO[]> {
+	const db = getDb();
 	const cutoffMs = Date.now() - THIRTY_DAYS_MS;
 	const rows = await db
 		.select()
@@ -252,6 +268,7 @@ export async function listUserNotes(userId: string): Promise<NoteDTO[]> {
 }
 
 export async function getUserNote(userId: string, noteId: string): Promise<NoteDTO | null> {
+	const db = getDb();
 	const [row] = await db
 		.select()
 		.from(note)
@@ -261,6 +278,7 @@ export async function getUserNote(userId: string, noteId: string): Promise<NoteD
 }
 
 export async function searchUserNotes(userId: string, rawQuery: string): Promise<NoteDTO[]> {
+	const db = getDb();
 	const q = rawQuery.trim();
 	if (!q) return [];
 	const escaped = q.replace(/[\\%_]/g, (ch) => `\\${ch}`);
@@ -298,16 +316,17 @@ export async function listUserWorkspace(userId: string): Promise<{
 	folders: FolderDTO[];
 	notes: NoteDTO[];
 }> {
+	const db = getDb();
 	let [folders, noteSummaries] = await Promise.all([
-		queryFolderRows(userId),
-		queryNoteSummaryRows(userId)
+		queryFolderRows(db, userId),
+		queryNoteSummaryRows(db, userId)
 	]);
 
 	if (!folders.some((f) => f.isDefault)) {
 		await ensureUserWorkspace(userId);
 		[folders, noteSummaries] = await Promise.all([
-			queryFolderRows(userId),
-			queryNoteSummaryRows(userId)
+			queryFolderRows(db, userId),
+			queryNoteSummaryRows(db, userId)
 		]);
 	}
 
@@ -342,6 +361,7 @@ export async function getDescendantFolderIds(
 	userId: string,
 	rootFolderId: string
 ): Promise<string[]> {
+	const db = getDb();
 	const allFolders = await db
 		.select({ id: folder.id, parentId: folder.parentId })
 		.from(folder)
@@ -374,6 +394,7 @@ export async function createUserFolder(
 	userId: string,
 	input: { name: string; parentId?: string | null }
 ): Promise<FolderDTO> {
+	const db = getDb();
 	const trimmed = input.name.trim();
 	if (!trimmed) {
 		throw new Error('Folder name is required');
@@ -415,6 +436,7 @@ export async function updateUserFolder(
 	folderId: string,
 	input: { name?: string; parentId?: string | null }
 ): Promise<FolderDTO | null> {
+	const db = getDb();
 	const [existing] = await db
 		.select()
 		.from(folder)
@@ -472,6 +494,7 @@ export async function deleteUserFolder(
 	userId: string,
 	folderId: string
 ): Promise<{ deletedFolderIds: string[]; trashedNoteIds: string[] } | null> {
+	const db = getDb();
 	const [existing] = await db
 		.select()
 		.from(folder)
@@ -485,9 +508,9 @@ export async function deleteUserFolder(
 	const folderIds = await getDescendantFolderIds(userId, folderId);
 	const now = new Date();
 
-	const trashedNotes = await db.transaction(async (tx) => {
-		// Move active notes inside deleted folders into Recently Deleted
-		const newlyTrashed = await tx
+	// D1 atomic batch: trash active notes, detach already-trashed notes, and delete folders
+	const [trashedNotes] = await db.batch([
+		db
 			.update(note)
 			.set({
 				folderId: null,
@@ -496,21 +519,15 @@ export async function deleteUserFolder(
 				updatedAt: now
 			})
 			.where(and(eq(note.userId, userId), inArray(note.folderId, folderIds), isNull(note.deletedAt)))
-			.returning({ id: note.id });
-
-		// Detach already-trashed notes from deleted folders without resetting their deletedAt timer
-		await tx
+			.returning({ id: note.id }),
+		db
 			.update(note)
 			.set({ folderId: null })
 			.where(
 				and(eq(note.userId, userId), inArray(note.folderId, folderIds), isNotNull(note.deletedAt))
-			);
-
-		// Delete the folders themselves
-		await tx.delete(folder).where(and(eq(folder.userId, userId), inArray(folder.id, folderIds)));
-
-		return newlyTrashed;
-	});
+			),
+		db.delete(folder).where(and(eq(folder.userId, userId), inArray(folder.id, folderIds)))
+	]);
 
 	return {
 		deletedFolderIds: folderIds,
@@ -522,6 +539,7 @@ export async function createUserNote(
 	userId: string,
 	input: { folderId?: string | null; title?: string; content?: string }
 ): Promise<NoteDTO> {
+	const db = getDb();
 	if (input.content && input.content.length > MAX_NOTE_CONTENT_LENGTH) {
 		throw new Error('Note content exceeds maximum allowed size');
 	}
@@ -571,6 +589,7 @@ export async function updateUserNote(
 		isPinned?: boolean;
 	}
 ): Promise<NoteDTO | null> {
+	const db = getDb();
 	if (input.content !== undefined && input.content.length > MAX_NOTE_CONTENT_LENGTH) {
 		throw new Error('Note content exceeds maximum allowed size');
 	}
@@ -632,6 +651,7 @@ export async function updateUserNote(
 }
 
 export async function softDeleteUserNote(userId: string, noteId: string): Promise<NoteDTO | null> {
+	const db = getDb();
 	const now = new Date();
 	const [updated] = await db
 		.update(note)
@@ -647,6 +667,7 @@ export async function softDeleteUserNote(userId: string, noteId: string): Promis
 }
 
 export async function restoreUserNote(userId: string, noteId: string): Promise<NoteDTO | null> {
+	const db = getDb();
 	const [existing] = await db
 		.select()
 		.from(note)
@@ -684,6 +705,7 @@ export async function restoreUserNote(userId: string, noteId: string): Promise<N
 }
 
 export async function permanentlyDeleteUserNote(userId: string, noteId: string): Promise<boolean> {
+	const db = getDb();
 	const deleted = await db
 		.delete(note)
 		.where(and(eq(note.id, noteId), eq(note.userId, userId)))
@@ -692,6 +714,7 @@ export async function permanentlyDeleteUserNote(userId: string, noteId: string):
 }
 
 export async function emptyUserTrash(userId: string): Promise<string[]> {
+	const db = getDb();
 	const deleted = await db
 		.delete(note)
 		.where(and(eq(note.userId, userId), isNotNull(note.deletedAt)))

@@ -82,7 +82,7 @@
 			}}
 			title="Done — Open view mode"
 			aria-label="Done editing (open view mode)"
-			class="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-[var(--notes-accent)] text-white shadow-xs transition hover:bg-[var(--notes-accent-hover)] active:scale-95 dark:text-[#1c1c1e]"
+			class="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-[var(--notes-accent)] text-[var(--notes-accent-foreground)] shadow-xs transition hover:bg-[var(--notes-accent-hover)] active:scale-95"
 		>
 			<CheckIcon class="h-4.5 w-4.5" strokeWidth={2.6} />
 		</button>

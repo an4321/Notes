@@ -265,7 +265,7 @@
 				type="button"
 				onclick={() => onModeChange('view')}
 				aria-label="Done editing (open view mode)"
-				class="pointer-events-auto flex h-[52px] w-[52px] shrink-0 items-center justify-center rounded-full bg-[var(--notes-accent)] text-white shadow-lg shadow-black/15 transition active:scale-95 dark:text-[#1c1c1e]"
+				class="pointer-events-auto flex h-[52px] w-[52px] shrink-0 items-center justify-center rounded-full bg-[var(--notes-accent)] text-[var(--notes-accent-foreground)] shadow-lg shadow-black/15 transition active:scale-95"
 			>
 				<CheckIcon class="h-5.5 w-5.5" strokeWidth={2.6} />
 			</button>
@@ -275,7 +275,7 @@
 			type="button"
 			onclick={onCreateNote}
 			aria-label="Create new note"
-			class="pointer-events-auto flex h-[52px] w-[52px] shrink-0 items-center justify-center rounded-full bg-[var(--notes-accent)] text-white shadow-lg shadow-black/15 transition active:scale-95 dark:text-[#1c1c1e]"
+			class="pointer-events-auto flex h-[52px] w-[52px] shrink-0 items-center justify-center rounded-full bg-[var(--notes-accent)] text-[var(--notes-accent-foreground)] shadow-lg shadow-black/15 transition active:scale-95"
 		>
 			<ComposeIcon class="h-5.5 w-5.5" strokeWidth={2.2} />
 		</button>

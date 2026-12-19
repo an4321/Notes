@@ -1,23 +1,19 @@
-import { drizzle } from 'drizzle-orm/libsql';
-import { createClient } from '@libsql/client';
+import { env } from 'cloudflare:workers';
+import { drizzle, type DrizzleD1Database } from 'drizzle-orm/d1';
 import * as schema from './schema';
-import { DATABASE_URL } from '$app/env/private';
 
-if (!DATABASE_URL) throw new Error('DATABASE_URL is not set');
+export type AppDatabase = DrizzleD1Database<typeof schema>;
 
-const client = createClient({ url: DATABASE_URL });
-
-if (DATABASE_URL.startsWith('file:')) {
-	void (async () => {
-		try {
-			await client.execute('PRAGMA foreign_keys = ON');
-			await client.execute('PRAGMA journal_mode = WAL');
-			await client.execute('PRAGMA synchronous = NORMAL');
-			await client.execute('PRAGMA busy_timeout = 5000');
-		} catch {
-			// Ignore pragma failures on read-only or restricted environments
-		}
-	})();
+function getD1Binding(): D1Database {
+	const d1 = (env as unknown as { DB?: D1Database }).DB;
+	if (!d1) {
+		throw new Error(
+			'Cloudflare D1 binding "DB" is not available. Ensure wrangler.jsonc defines d1_databases with binding "DB".'
+		);
+	}
+	return d1;
 }
 
-export const db = drizzle(client, { schema });
+export function getDb(d1: D1Database = getD1Binding()): AppDatabase {
+	return drizzle(d1, { schema });
+}
