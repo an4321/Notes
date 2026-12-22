@@ -20,6 +20,7 @@
 		saveState: 'saved' | 'saving' | 'error';
 		sidebarOpen: boolean;
 		vimEnabled: boolean;
+		autoFocusEditor?: boolean;
 		onToggleSidebar: () => void;
 		onOpenMobileSidebar: () => void;
 		onModeChange: (mode: EditorMode) => void;
@@ -45,6 +46,7 @@
 		saveState,
 		sidebarOpen,
 		vimEnabled,
+		autoFocusEditor = true,
 		onToggleSidebar,
 		onOpenMobileSidebar,
 		onModeChange,
@@ -70,8 +72,8 @@
 	let mobileActionsOpen = $state(false);
 	let vimStatus = $state('NORMAL');
 
-	let collapsedHeadingIndices = $state<Set<number>>(new Set());
-	const collapsedByNote = new Map<string, Set<number>>();
+	let collapsedFoldIds = $state<Set<string>>(new Set());
+	const collapsedByNote = new Map<string, Set<string>>();
 	let storageLoaded = false;
 	let loadedNoteId: string | null = null;
 
@@ -125,11 +127,16 @@
 			if (!parsed || typeof parsed !== 'object') return;
 			for (const [noteId, value] of Object.entries(parsed)) {
 				if (Array.isArray(value)) {
-					const nums = value.filter(
-						(v): v is number => typeof v === 'number' && Number.isInteger(v) && v >= 0
-					);
-					if (nums.length > 0) {
-						collapsedByNote.set(noteId, new Set(nums));
+					const ids: string[] = [];
+					for (const v of value) {
+						if (typeof v === 'number' && Number.isInteger(v) && v >= 0) {
+							ids.push(`h:${v}`);
+						} else if (typeof v === 'string' && /^(h|p):\d+$/.test(v)) {
+							ids.push(v);
+						}
+					}
+					if (ids.length > 0) {
+						collapsedByNote.set(noteId, new Set(ids));
 					}
 				}
 			}
@@ -140,10 +147,10 @@
 
 	function saveCollapsedStorage() {
 		try {
-			const out: Record<string, number[]> = {};
+			const out: Record<string, string[]> = {};
 			for (const [noteId, set] of collapsedByNote.entries()) {
 				if (set.size > 0) {
-					out[noteId] = Array.from(set).sort((a, b) => a - b);
+					out[noteId] = Array.from(set).sort();
 				}
 			}
 			localStorage.setItem(COLLAPSED_STORAGE_KEY, JSON.stringify(out));
@@ -152,9 +159,9 @@
 		}
 	}
 
-	function handleCollapsedChange(nextIndices: Set<number>) {
-		const copy = new Set(nextIndices);
-		collapsedHeadingIndices = copy;
+	function handleCollapsedChange(nextIds: Set<string>) {
+		const copy = new Set(nextIds);
+		collapsedFoldIds = copy;
 		if (note) {
 			if (copy.size > 0) {
 				collapsedByNote.set(note.id, copy);
@@ -165,12 +172,12 @@
 		}
 	}
 
-	function toggleViewHeadingCollapse(headingIndex: number) {
-		const next = new Set(collapsedHeadingIndices);
-		if (next.has(headingIndex)) {
-			next.delete(headingIndex);
+	function toggleViewFold(foldId: string) {
+		const next = new Set(collapsedFoldIds);
+		if (next.has(foldId)) {
+			next.delete(foldId);
 		} else {
-			next.add(headingIndex);
+			next.add(foldId);
 		}
 		handleCollapsedChange(next);
 	}
@@ -178,7 +185,7 @@
 	onMount(() => {
 		loadCollapsedStorage();
 		if (note) {
-			collapsedHeadingIndices = new Set(collapsedByNote.get(note.id) ?? []);
+			collapsedFoldIds = new Set(collapsedByNote.get(note.id) ?? []);
 		}
 	});
 
@@ -188,7 +195,7 @@
 			if (noteId === loadedNoteId) return;
 			loadedNoteId = noteId;
 			loadCollapsedStorage();
-			collapsedHeadingIndices = noteId ? new Set(collapsedByNote.get(noteId) ?? []) : new Set();
+			collapsedFoldIds = noteId ? new Set(collapsedByNote.get(noteId) ?? []) : new Set();
 			mobileActionsOpen = false;
 		});
 	});
@@ -267,6 +274,11 @@
 	export function focusEditor() {
 		if (!note || isTrashed || isViewMode) return;
 		cmEditorRef?.focusCurrent();
+	}
+
+	export function focusTitle() {
+		if (!note || isTrashed || isViewMode) return;
+		titleInputEl?.focus();
 	}
 </script>
 
@@ -440,7 +452,10 @@
 						value={note.title}
 						oninput={(e) => onTitleChange(e.currentTarget.value)}
 						onkeydown={(e) => {
-							if (e.key === 'Enter' || e.key === 'ArrowDown') {
+							if (e.key === 'Enter') {
+								e.preventDefault();
+								cmEditorRef?.startFirstPoint();
+							} else if (e.key === 'ArrowDown') {
 								e.preventDefault();
 								cmEditorRef?.focus('start');
 							}
@@ -481,8 +496,8 @@
 					<NoteViewMode
 						content={note.content}
 						{isTrashed}
-						{collapsedHeadingIndices}
-						onToggleHeadingCollapse={toggleViewHeadingCollapse}
+						{collapsedFoldIds}
+						onToggleFold={toggleViewFold}
 						{onContentChange}
 						onEnterEditAtBlock={(startLine) => void enterEditAtBlock(startLine)}
 						onEnterEditAtBottom={() => void enterEditAtBottom()}
@@ -494,8 +509,9 @@
 							bind:this={cmEditorRef}
 							noteId={note.id}
 							value={note.content}
-							{collapsedHeadingIndices}
+							{collapsedFoldIds}
 							{vimEnabled}
+							autoFocus={autoFocusEditor}
 							panelContainerEl={vimPanelHostEl}
 							onChange={onContentChange}
 							onCollapsedChange={handleCollapsedChange}

@@ -79,6 +79,7 @@
 	let moveNoteOpen = $state(false);
 	let moveNoteTarget = $state<NoteDTO | null>(null);
 	let markdownEditorRef: MarkdownEditor | undefined = $state();
+	let newlyCreatedNoteId = $state<string | null>(null);
 	let searchReturnEl: HTMLElement | null = null;
 
 	let pendingSaveNoteId: string | null = null;
@@ -472,6 +473,7 @@
 		if (pendingSaveNoteId && pendingSaveNoteId !== noteId) {
 			void flushPendingSave();
 		}
+		newlyCreatedNoteId = null;
 		selectedNoteId = noteId;
 		const target = notes.find((n) => n.id === noteId);
 		if (target && !target.deletedAt && target.folderId) {
@@ -566,12 +568,15 @@
 			showToast('Could not create note');
 			return;
 		}
+		newlyCreatedNoteId = created.id;
 		notes = [created, ...notes];
 		selectedNoteId = created.id;
 		activeFolderId = created.folderId;
 		expandedIds = addFolderAncestors(expandedIds, folders, created.folderId);
 		editorMode = 'edit';
 		mobileSidebarOpen = false;
+		await tick();
+		markdownEditorRef?.focusTitle();
 	}
 
 	function handleTitleChange(title: string) {
@@ -858,6 +863,7 @@
 			{saveState}
 			{sidebarOpen}
 			{vimEnabled}
+			autoFocusEditor={selectedNote?.id !== newlyCreatedNoteId}
 			onToggleSidebar={toggleDesktopSidebar}
 			onOpenMobileSidebar={() => (mobileSidebarOpen = true)}
 			onModeChange={handleModeChange}

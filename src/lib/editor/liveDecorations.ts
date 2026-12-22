@@ -8,6 +8,7 @@ import {
 	type ViewUpdate
 } from '@codemirror/view';
 import { syntaxTree } from '@codemirror/language';
+import { getIndentMetrics, matchPointLine } from '#lib/fold.ts';
 
 class CheckboxWidget extends WidgetType {
 	checked: boolean;
@@ -66,7 +67,23 @@ class BulletWidget extends WidgetType {
 	toDOM(): HTMLElement {
 		const span = document.createElement('span');
 		span.className = 'cm-md-bullet';
-		span.textContent = '•';
+		span.setAttribute('aria-hidden', 'true');
+		const dot = document.createElement('span');
+		dot.className = 'cm-md-bullet-dot';
+		span.appendChild(dot);
+		return span;
+	}
+}
+
+class EmptyIndentWidget extends WidgetType {
+	eq(): boolean {
+		return true;
+	}
+
+	toDOM(): HTMLElement {
+		const span = document.createElement('span');
+		span.className = 'cm-indent-placeholder';
+		span.textContent = '\u200B';
 		return span;
 	}
 }
@@ -96,6 +113,7 @@ function buildLivePreviewDecorations(view: EditorView): DecorationSet {
 	const marks: Range<Decoration>[] = [];
 	const replaces: Array<{ from: number; to: number; deco: Decoration }> = [];
 	const styledLines = new Set<string>();
+	const fencedLines = new Set<number>();
 
 	const addLineClass = (lineFrom: number, cls: string, extraAttrs?: Record<string, string>) => {
 		const key = `${lineFrom}:${cls}`;
@@ -181,6 +199,7 @@ function buildLivePreviewDecorations(view: EditorView): DecorationSet {
 					const endLine = doc.lineAt(node.to).number;
 					const blockActive = selectionOverlaps(state, node.from, node.to);
 					for (let ln = startLine; ln <= endLine; ln++) {
+						fencedLines.add(ln);
 						const line = doc.line(ln);
 						let cls = 'cm-md-codeblock';
 						if (ln === startLine) cls += ' cm-md-codeblock-start';
@@ -207,49 +226,6 @@ function buildLivePreviewDecorations(view: EditorView): DecorationSet {
 							line.from,
 							ln === startLine ? 'cm-md-table cm-md-table-header' : 'cm-md-table'
 						);
-					}
-					return;
-				}
-
-				// Task List Item (- [ ] / - [x])
-				if (name === 'Task') {
-					const line = doc.lineAt(node.from);
-					const taskMatch = line.text.match(/^(\s*)([-*+]\s+)(\[([ xX])\])(\s?)/);
-					if (taskMatch) {
-						const indentLen = taskMatch[1].length;
-						const markerStart = line.from + indentLen;
-						const bracketPos = markerStart + taskMatch[2].length;
-						const markerEnd = bracketPos + taskMatch[3].length;
-						const checked = taskMatch[4].toLowerCase() === 'x';
-
-						addLineClass(line.from, checked ? 'cm-md-task cm-md-task-done' : 'cm-md-task');
-
-						if (!selectionOverlaps(state, markerStart, markerEnd)) {
-							addReplace(
-								markerStart,
-								markerEnd,
-								Decoration.replace({ widget: new CheckboxWidget(checked, bracketPos) })
-							);
-						} else {
-							marks.push(Decoration.mark({ class: 'cm-md-syntax' }).range(markerStart, markerEnd));
-						}
-					}
-					return;
-				}
-
-				// Bullet list mark (- / * / +) — skip if this line is a Task item
-				if (name === 'ListMark') {
-					const line = doc.lineAt(node.from);
-					if (/^\s*[-*+]\s+\[[ xX]\]/.test(line.text)) return;
-					const rawMark = doc.sliceString(node.from, node.to);
-					if (/^[-*+]$/.test(rawMark)) {
-						if (!selectionOverlaps(state, node.from, node.to + 1)) {
-							addReplace(node.from, node.to, Decoration.replace({ widget: new BulletWidget() }));
-						} else {
-							marks.push(Decoration.mark({ class: 'cm-md-syntax' }).range(node.from, node.to));
-						}
-					} else {
-						marks.push(Decoration.mark({ class: 'cm-md-list-num' }).range(node.from, node.to));
 					}
 					return;
 				}
@@ -364,6 +340,90 @@ function buildLivePreviewDecorations(view: EditorView): DecorationSet {
 				}
 			}
 		});
+	}
+
+	// Pass 2: Line-level points, 4-space indentation guides, and hanging wrap padding
+	const visitedLines = new Set<number>();
+	for (const { from, to } of view.visibleRanges) {
+		const startLine = doc.lineAt(from).number;
+		const endLine = doc.lineAt(to).number;
+
+		for (let ln = startLine; ln <= endLine; ln++) {
+			if (visitedLines.has(ln) || fencedLines.has(ln)) continue;
+			visitedLines.add(ln);
+
+			const line = doc.line(ln);
+			const text = line.text;
+			const indent = getIndentMetrics(text);
+			const point = matchPointLine(text);
+
+			const lineClasses: string[] = [];
+			const lineAttrs: Record<string, string> = {};
+
+			if (indent.levels > 0) {
+				lineClasses.push('cm-md-indented');
+				lineAttrs.style = `--indent-level: ${indent.levels}`;
+				const indentEnd = line.from + indent.consumedChars;
+				if (indentEnd < line.to) {
+					addReplace(line.from, indentEnd, Decoration.replace({}));
+				} else {
+					addReplace(
+						line.from,
+						indentEnd,
+						Decoration.replace({ widget: new EmptyIndentWidget() })
+					);
+				}
+			}
+
+			if (point) {
+				lineClasses.push('cm-md-point');
+				if (!lineAttrs.style) {
+					lineAttrs.style = `--indent-level: ${indent.levels}`;
+				}
+
+				if (point.kind === 'task') {
+					const taskMatch = text.match(/^([ \t]*)([-*+]\s+)(\[([ xX])\])(\s?)/);
+					if (taskMatch) {
+						const markerStart = line.from + taskMatch[1].length;
+						const bracketPos = markerStart + taskMatch[2].length;
+						const bracketEnd = bracketPos + taskMatch[3].length;
+						const markerEnd = bracketEnd + taskMatch[5].length;
+						const checked = taskMatch[4].toLowerCase() === 'x';
+
+						lineClasses.push(checked ? 'cm-md-task cm-md-task-done' : 'cm-md-task');
+
+						if (!selectionOverlaps(state, markerStart, bracketEnd)) {
+							addReplace(
+								markerStart,
+								markerEnd,
+								Decoration.replace({ widget: new CheckboxWidget(checked, bracketPos) })
+							);
+						} else {
+							marks.push(Decoration.mark({ class: 'cm-md-syntax' }).range(markerStart, bracketEnd));
+						}
+					}
+				} else if (point.kind === 'bullet') {
+					lineClasses.push('cm-md-bullet-line');
+					const markerStart = line.from + point.markerStart;
+					const markerEnd = Math.min(markerStart + 2, line.from + point.contentStart);
+					// Keep bullet rendered when cursor sits right after `- ` so new points look crisp immediately
+					if (!selectionOverlaps(state, markerStart, markerStart + 1)) {
+						addReplace(markerStart, markerEnd, Decoration.replace({ widget: new BulletWidget() }));
+					} else {
+						marks.push(Decoration.mark({ class: 'cm-md-syntax' }).range(markerStart, markerEnd));
+					}
+				} else if (point.kind === 'ordered') {
+					lineClasses.push('cm-md-ordered-line');
+					const markerStart = line.from + point.markerStart;
+					const markerEnd = line.from + point.contentStart;
+					marks.push(Decoration.mark({ class: 'cm-md-list-num' }).range(markerStart, markerEnd));
+				}
+			}
+
+			if (lineClasses.length > 0) {
+				addLineClass(line.from, lineClasses.join(' '), lineAttrs);
+			}
+		}
 	}
 
 	// Filter out any overlapping replace decorations (keep outer/first cleanly)

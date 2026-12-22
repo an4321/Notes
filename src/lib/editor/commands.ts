@@ -1,8 +1,20 @@
 import { EditorSelection } from '@codemirror/state';
 import type { EditorView } from '@codemirror/view';
 import type { FormatAction } from '#lib/markdown.ts';
+import { INDENT_SPACES, matchPointLine } from '#lib/fold.ts';
 
-/** Smart Enter continuation for checklists, lists, and fenced code blocks. */
+/** Compute how many leading characters make up one indent unit (1 tab or up to 4 spaces). */
+function getOneIndentUnitRemoveLength(leadingWs: string): number {
+	if (leadingWs.length === 0) return 0;
+	if (leadingWs.startsWith('\t')) return 1;
+	let count = 0;
+	while (count < INDENT_SPACES && count < leadingWs.length && leadingWs[count] === ' ') {
+		count++;
+	}
+	return count;
+}
+
+/** Smart Enter continuation for checklists, points/lists, and fenced code blocks. */
 export function smartMarkdownEnter(view: EditorView): boolean {
 	const sel = view.state.selection.main;
 	if (!sel.empty) return false;
@@ -21,16 +33,28 @@ export function smartMarkdownEnter(view: EditorView): boolean {
 		return true;
 	}
 
-	const taskMatch = textBeforeCursor.match(/^(\s*[-*+]\s+\[[ xX]\]\s+)(.*)$/);
+	const taskMatch = textBeforeCursor.match(/^([ \t]*)([-*+]\s+\[[ xX]\]\s+)(.*)$/);
 	if (taskMatch) {
-		if (!taskMatch[2].trim() && !textAfterCursor.trim()) {
+		const leadingWs = taskMatch[1];
+		const marker = taskMatch[2];
+		const contentBefore = taskMatch[3];
+		if (!contentBefore.trim() && !textAfterCursor.trim()) {
+			const removeLen = getOneIndentUnitRemoveLength(leadingWs);
+			if (removeLen > 0) {
+				const nextPrefix = `${leadingWs.slice(removeLen)}${marker}`;
+				view.dispatch({
+					changes: { from: line.from, to: line.to, insert: nextPrefix },
+					selection: EditorSelection.cursor(line.from + nextPrefix.length)
+				});
+				return true;
+			}
 			view.dispatch({
 				changes: { from: line.from, to: line.to, insert: '' },
 				selection: EditorSelection.cursor(line.from)
 			});
 			return true;
 		}
-		const prefix = taskMatch[1].replace(/\[[xX]\]/, '[ ]');
+		const prefix = `${leadingWs}${marker.replace(/\[[xX]\]/, '[ ]')}`;
 		view.dispatch({
 			changes: { from: sel.head, to: sel.head, insert: `\n${prefix}` },
 			selection: EditorSelection.cursor(sel.head + 1 + prefix.length)
@@ -38,35 +62,121 @@ export function smartMarkdownEnter(view: EditorView): boolean {
 		return true;
 	}
 
-	const bulletMatch = textBeforeCursor.match(/^(\s*[-*+]\s+)(.*)$/);
+	const bulletMatch = textBeforeCursor.match(/^([ \t]*)([-*+]\s+)(.*)$/);
 	if (bulletMatch) {
-		if (!bulletMatch[2].trim() && !textAfterCursor.trim()) {
+		const leadingWs = bulletMatch[1];
+		const marker = bulletMatch[2];
+		const contentBefore = bulletMatch[3];
+		if (!contentBefore.trim() && !textAfterCursor.trim()) {
+			const removeLen = getOneIndentUnitRemoveLength(leadingWs);
+			if (removeLen > 0) {
+				const nextPrefix = `${leadingWs.slice(removeLen)}${marker}`;
+				view.dispatch({
+					changes: { from: line.from, to: line.to, insert: nextPrefix },
+					selection: EditorSelection.cursor(line.from + nextPrefix.length)
+				});
+				return true;
+			}
 			view.dispatch({
 				changes: { from: line.from, to: line.to, insert: '' },
 				selection: EditorSelection.cursor(line.from)
 			});
 			return true;
 		}
+		const prefix = `${leadingWs}${marker}`;
 		view.dispatch({
-			changes: { from: sel.head, to: sel.head, insert: `\n${bulletMatch[1]}` },
-			selection: EditorSelection.cursor(sel.head + 1 + bulletMatch[1].length)
+			changes: { from: sel.head, to: sel.head, insert: `\n${prefix}` },
+			selection: EditorSelection.cursor(sel.head + 1 + prefix.length)
 		});
 		return true;
 	}
 
-	const orderedMatch = textBeforeCursor.match(/^(\s*)(\d+)(\.\s+)(.*)$/);
+	const orderedMatch = textBeforeCursor.match(/^([ \t]*)(\d+)(\.\s+)(.*)$/);
 	if (orderedMatch) {
-		if (!orderedMatch[4].trim() && !textAfterCursor.trim()) {
+		const leadingWs = orderedMatch[1];
+		const numStr = orderedMatch[2];
+		const dotSpace = orderedMatch[3];
+		const contentBefore = orderedMatch[4];
+		if (!contentBefore.trim() && !textAfterCursor.trim()) {
+			const removeLen = getOneIndentUnitRemoveLength(leadingWs);
+			if (removeLen > 0) {
+				const nextPrefix = `${leadingWs.slice(removeLen)}${numStr}${dotSpace}`;
+				view.dispatch({
+					changes: { from: line.from, to: line.to, insert: nextPrefix },
+					selection: EditorSelection.cursor(line.from + nextPrefix.length)
+				});
+				return true;
+			}
 			view.dispatch({
 				changes: { from: line.from, to: line.to, insert: '' },
 				selection: EditorSelection.cursor(line.from)
 			});
 			return true;
 		}
-		const nextPrefix = `${orderedMatch[1]}${Number(orderedMatch[2]) + 1}${orderedMatch[3]}`;
+		const nextPrefix = `${leadingWs}${Number(numStr) + 1}${dotSpace}`;
 		view.dispatch({
 			changes: { from: sel.head, to: sel.head, insert: `\n${nextPrefix}` },
 			selection: EditorSelection.cursor(sel.head + 1 + nextPrefix.length)
+		});
+		return true;
+	}
+
+	return false;
+}
+
+/** Smart Backspace for 4-space indented points: outdent cleanly by one 4-space tab or unwrap top-level marker. */
+export function smartMarkdownBackspace(view: EditorView): boolean {
+	const sel = view.state.selection.main;
+	if (!sel.empty) return false;
+
+	const line = view.state.doc.lineAt(sel.head);
+	const col = sel.head - line.from;
+	if (col === 0) return false;
+
+	const point = matchPointLine(line.text);
+	if (point) {
+		const leadingWs = line.text.slice(0, point.markerStart);
+
+		// Cursor right after marker (e.g. `    - |text` or `- |text`)
+		if (col === point.contentStart) {
+			const removeLen = getOneIndentUnitRemoveLength(leadingWs);
+			if (removeLen > 0) {
+				view.dispatch({
+					changes: { from: line.from, to: line.from + removeLen, insert: '' },
+					selection: EditorSelection.cursor(sel.head - removeLen)
+				});
+				return true;
+			}
+			// Top-level bullet or task: remove the marker cleanly in one Backspace
+			if (point.kind === 'bullet' || point.kind === 'task') {
+				view.dispatch({
+					changes: { from: line.from, to: line.from + point.contentStart, insert: '' },
+					selection: EditorSelection.cursor(line.from)
+				});
+				return true;
+			}
+		}
+
+		// Cursor right before marker on an indented point (e.g. `    |- text`)
+		if (col === point.markerStart && leadingWs.length > 0) {
+			const removeLen = getOneIndentUnitRemoveLength(leadingWs);
+			if (removeLen > 0) {
+				view.dispatch({
+					changes: { from: line.from, to: line.from + removeLen, insert: '' },
+					selection: EditorSelection.cursor(sel.head - removeLen)
+				});
+				return true;
+			}
+		}
+	}
+
+	// On a plain indented line where cursor is at the end of leading 4-space indentation, delete one 4-space stop
+	const textBeforeCursor = line.text.slice(0, col);
+	if (/^[ ]+$/.test(textBeforeCursor) && textBeforeCursor.length >= INDENT_SPACES) {
+		const removeLen = textBeforeCursor.length % INDENT_SPACES || INDENT_SPACES;
+		view.dispatch({
+			changes: { from: sel.head - removeLen, to: sel.head, insert: '' },
+			selection: EditorSelection.cursor(sel.head - removeLen)
 		});
 		return true;
 	}

@@ -123,6 +123,7 @@
 	import { Compartment, EditorSelection, EditorState } from '@codemirror/state';
 	import { EditorView, drawSelection, keymap, panels, placeholder } from '@codemirror/view';
 	import { defaultKeymap, history, historyKeymap, indentWithTab } from '@codemirror/commands';
+	import { indentUnit } from '@codemirror/language';
 	import { markdown, markdownLanguage } from '@codemirror/lang-markdown';
 	import { GFM } from '@lezer/markdown';
 	import type { FormatAction } from '#lib/markdown.ts';
@@ -130,7 +131,8 @@
 		applyEditorFormat,
 		headingFoldExtension,
 		livePreviewPlugin,
-		setCollapsedHeadingsEffect,
+		setCollapsedFoldsEffect,
+		smartMarkdownBackspace,
 		smartMarkdownEnter,
 		textSelectionPlugin
 	} from '#lib/editor/livePreview.ts';
@@ -138,12 +140,13 @@
 	interface Props {
 		noteId: string;
 		value: string;
-		collapsedHeadingIndices: Set<number>;
+		collapsedFoldIds: Set<string>;
 		vimEnabled: boolean;
+		autoFocus?: boolean;
 		placeholderText?: string;
 		panelContainerEl?: HTMLElement;
 		onChange: (nextValue: string) => void;
-		onCollapsedChange: (indices: Set<number>) => void;
+		onCollapsedChange: (ids: Set<string>) => void;
 		onVimModeChange?: (mode: string) => void;
 		onVimNotification?: (message: string, duration?: number) => void;
 		onSaveCommand?: () => void;
@@ -152,8 +155,9 @@
 	let {
 		noteId,
 		value,
-		collapsedHeadingIndices,
+		collapsedFoldIds,
 		vimEnabled,
+		autoFocus = true,
 		placeholderText = 'Start writing in Markdown…',
 		panelContainerEl,
 		onChange,
@@ -299,6 +303,7 @@
 	}
 
 	function shouldAutoFocus(): boolean {
+		if (!autoFocus) return false;
 		const active = document.activeElement;
 		if (
 			active instanceof HTMLElement &&
@@ -314,6 +319,8 @@
 		return EditorState.create({
 			doc: docText,
 			extensions: [
+				EditorState.tabSize.of(4),
+				indentUnit.of('    '),
 				panelCompartment.of(panelContainerEl ? panels({ bottomContainer: panelContainerEl }) : []),
 				vimCompartment.of(vimExt),
 				EditorView.contentAttributes.of({
@@ -323,7 +330,7 @@
 					writingsuggestions: 'true'
 				}),
 				drawSelection(),
-				markdown({ base: markdownLanguage, extensions: GFM }),
+				markdown({ base: markdownLanguage, extensions: [GFM, { remove: ['IndentedCode'] }] }),
 				history(),
 				keymap.of([
 					{
@@ -344,6 +351,10 @@
 						key: 'Enter',
 						run: smartMarkdownEnter
 					},
+					{
+						key: 'Backspace',
+						run: smartMarkdownBackspace
+					},
 					indentWithTab,
 					...defaultKeymap,
 					...historyKeymap,
@@ -359,7 +370,7 @@
 				placeholder(placeholderText),
 				livePreviewPlugin,
 				textSelectionPlugin,
-				headingFoldExtension((indices) => onCollapsedChange(indices)),
+				headingFoldExtension((ids) => onCollapsedChange(ids)),
 				EditorView.domEventHandlers({
 					blur() {
 						requestAnimationFrame(() => {
@@ -408,8 +419,8 @@
 		});
 		editorMounted = true;
 
-		if (collapsedHeadingIndices.size > 0) {
-			view.dispatch({ effects: setCollapsedHeadingsEffect.of(collapsedHeadingIndices) });
+		if (collapsedFoldIds.size > 0) {
+			view.dispatch({ effects: setCollapsedFoldsEffect.of(collapsedFoldIds) });
 		}
 
 		if (vimEnabled) {
@@ -477,7 +488,7 @@
 	$effect(() => {
 		const targetNoteId = noteId;
 		const targetValue = value;
-		const targetCollapsed = collapsedHeadingIndices;
+		const targetCollapsed = collapsedFoldIds;
 		const currentVim = vimEnabled;
 
 		untrack(() => {
@@ -488,7 +499,7 @@
 				lastKnownValue = targetValue;
 				view.setState(createEditorState(targetValue, currentVim));
 				if (targetCollapsed.size > 0) {
-					view.dispatch({ effects: setCollapsedHeadingsEffect.of(targetCollapsed) });
+					view.dispatch({ effects: setCollapsedFoldsEffect.of(targetCollapsed) });
 				}
 				if (currentVim) {
 					if (loadedVimModule) {
@@ -553,14 +564,59 @@
 		});
 	});
 
-	// Sync external collapsed heading changes (e.g. restored from localStorage or toggled in View mode)
+	// Sync external collapsed fold changes (e.g. restored from localStorage or toggled in View mode)
 	$effect(() => {
-		const nextCollapsed = collapsedHeadingIndices;
+		const nextCollapsed = collapsedFoldIds;
 		untrack(() => {
 			if (!view) return;
-			view.dispatch({ effects: setCollapsedHeadingsEffect.of(nextCollapsed) });
+			view.dispatch({ effects: setCollapsedFoldsEffect.of(nextCollapsed) });
 		});
 	});
+
+	export function startFirstPoint() {
+		if (!view) return;
+		const doc = view.state.doc;
+		const firstLine = doc.line(1);
+		let startedPoint = false;
+
+		if (doc.length === 0) {
+			view.dispatch({
+				changes: { from: 0, to: 0, insert: '- ' },
+				selection: EditorSelection.cursor(2),
+				scrollIntoView: true
+			});
+			startedPoint = true;
+		} else if (firstLine.text.trim().length === 0) {
+			view.dispatch({
+				changes: { from: firstLine.from, to: firstLine.to, insert: '- ' },
+				selection: EditorSelection.cursor(firstLine.from + 2),
+				scrollIntoView: true
+			});
+			startedPoint = true;
+		} else if (/^[ \t]*[-*+]\s+$/.test(firstLine.text)) {
+			view.dispatch({
+				selection: EditorSelection.cursor(firstLine.to),
+				scrollIntoView: true
+			});
+			startedPoint = true;
+		} else {
+			view.dispatch({
+				selection: EditorSelection.cursor(0),
+				scrollIntoView: true
+			});
+		}
+
+		view.focus();
+
+		if (startedPoint && vimEnabled && loadedVimModule) {
+			const cm = loadedVimModule.getCM(view);
+			const v = cm?.state?.vim;
+			if (cm && v && !v.insertMode) {
+				loadedVimModule.Vim.handleKey(cm, 'A', 'user');
+				onVimModeChange?.(readVimModeLabel(view));
+			}
+		}
+	}
 
 	export function focus(
 		target: 'start' | 'end' | { line?: number; searchRaw?: string } = 'end',

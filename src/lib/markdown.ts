@@ -1,3 +1,5 @@
+import { getIndentMetrics } from './fold.ts';
+
 function escapeHtml(raw: string): string {
 	return raw
 		.replace(/&/g, '&amp;')
@@ -211,10 +213,12 @@ export function renderMarkdown(source: string): string {
 			while (i < lines.length) {
 				const m = lines[i].match(/^\s*[-*+]\s+\[([ xX])\]\s*(.*)$/);
 				if (!m) break;
+				const indentLevel = getIndentMetrics(lines[i]).levels;
 				const checked = m[1].toLowerCase() === 'x';
 				const content = parseInline(m[2]);
+				const indentCls = indentLevel > 0 ? ' md-indented-item' : '';
 				items.push(
-					`<li class="task-item${checked ? ' is-checked' : ''}"><input type="checkbox" data-line-index="${i}"${checked ? ' checked' : ''} aria-label="Toggle task item" /><span>${content}</span></li>`
+					`<li class="task-item${checked ? ' is-checked' : ''}${indentCls}" data-indent="${indentLevel}" style="--indent-level:${indentLevel}"><input type="checkbox" data-line-index="${i}"${checked ? ' checked' : ''} aria-label="Toggle task item" /><span>${content}</span></li>`
 				);
 				i++;
 			}
@@ -230,11 +234,15 @@ export function renderMarkdown(source: string): string {
 				/^\s*[-*+]\s+/.test(lines[i]) &&
 				!/^\s*[-*+]\s+\[([ xX])\]\s*/.test(lines[i])
 			) {
+				const indentLevel = getIndentMetrics(lines[i]).levels;
 				const content = lines[i].replace(/^\s*[-*+]\s+/, '');
-				items.push(`<li>${parseInline(content)}</li>`);
+				const indentCls = indentLevel > 0 ? ' md-indented-item' : '';
+				items.push(
+					`<li class="point-item${indentCls}" data-indent="${indentLevel}" style="--indent-level:${indentLevel}">${parseInline(content)}</li>`
+				);
 				i++;
 			}
-			out.push(`<ul>${items.join('')}</ul>`);
+			out.push(`<ul class="point-list">${items.join('')}</ul>`);
 			continue;
 		}
 
@@ -244,12 +252,17 @@ export function renderMarkdown(source: string): string {
 			const startNum = startMatch ? Number(startMatch[1]) : 1;
 			const items: string[] = [];
 			while (i < lines.length && /^\s*\d+\.\s+/.test(lines[i])) {
-				const content = lines[i].replace(/^\s*\d+\.\s+/, '');
-				items.push(`<li>${parseInline(content)}</li>`);
+				const m = lines[i].match(/^\s*(\d+)\.\s+(.*)$/);
+				if (!m) break;
+				const indentLevel = getIndentMetrics(lines[i]).levels;
+				const indentCls = indentLevel > 0 ? ' md-indented-item' : '';
+				items.push(
+					`<li class="ordered-point-item${indentCls}" data-indent="${indentLevel}" style="--indent-level:${indentLevel}"><span class="ordered-point-num">${m[1]}. </span>${parseInline(m[2])}</li>`
+				);
 				i++;
 			}
 			const startAttr = startNum > 1 ? ` start="${startNum}"` : '';
-			out.push(`<ol${startAttr}>${items.join('')}</ol>`);
+			out.push(`<ol class="ordered-point-list"${startAttr}>${items.join('')}</ol>`);
 			continue;
 		}
 

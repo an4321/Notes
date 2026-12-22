@@ -10,13 +10,16 @@ import {
 	Decoration,
 	EditorView,
 	GutterMarker,
+	WidgetType,
 	gutter,
 	type DecorationSet
 } from '@codemirror/view';
 import chevronRightSvg from '#lib/icons/chevron-right.svg?raw';
+import { scanFoldableSections, type FoldableSection } from '#lib/fold.ts';
 
-export interface HeadingInfo {
-	headingIndex: number;
+export interface FoldableLineInfo {
+	foldId: string;
+	kind: 'heading' | 'point';
 	level: number;
 	lineNumber: number;
 	lineFrom: number;
@@ -25,170 +28,186 @@ export interface HeadingInfo {
 	hasContent: boolean;
 }
 
-/** Parse ATX headings in O(lines) while skipping lines inside fenced code blocks. */
-export function scanDocumentHeadings(doc: EditorState['doc']): HeadingInfo[] {
-	const rawHeadings: Array<{
-		level: number;
-		lineNumber: number;
-		lineFrom: number;
-		lineTo: number;
-	}> = [];
-
-	const lastNonEmptyUpTo = new Int32Array(doc.lines + 1);
-	let lastNonEmpty = 0;
-	let inFence = false;
-
+/** Scan a CodeMirror document for both foldable headings and foldable points. */
+export function scanDocumentFoldables(doc: EditorState['doc']): FoldableLineInfo[] {
+	const lines: string[] = new Array(doc.lines);
 	for (let ln = 1; ln <= doc.lines; ln++) {
-		const line = doc.line(ln);
-		const text = line.text;
-		if (text.trim().length > 0) {
-			lastNonEmpty = ln;
-		}
-		lastNonEmptyUpTo[ln] = lastNonEmpty;
-
-		if (/^```/.test(text.trimStart())) {
-			inFence = !inFence;
-			continue;
-		}
-		if (inFence) continue;
-
-		const match = text.match(/^(#{1,6})\s+/);
-		if (match) {
-			rawHeadings.push({
-				level: match[1].length,
-				lineNumber: ln,
-				lineFrom: line.from,
-				lineTo: line.to
-			});
-		}
+		lines[ln - 1] = doc.line(ln).text;
 	}
 
-	// Compute section end line for each heading in O(headings) using a monotonic stack
-	const count = rawHeadings.length;
-	const endLines = new Int32Array(count);
-	const stack: number[] = [];
-
-	for (let i = 0; i < count; i++) {
-		const level = rawHeadings[i].level;
-		while (stack.length > 0 && rawHeadings[stack[stack.length - 1]].level >= level) {
-			const prevIdx = stack.pop()!;
-			endLines[prevIdx] = rawHeadings[i].lineNumber - 1;
-		}
-		stack.push(i);
-	}
-	while (stack.length > 0) {
-		endLines[stack.pop()!] = doc.lines;
-	}
-
-	return rawHeadings.map((h, idx) => {
-		const endLineNum = endLines[idx];
-		const hasContent = lastNonEmptyUpTo[endLineNum] > h.lineNumber;
-		const sectionEnd = hasContent ? doc.line(endLineNum).to : h.lineTo;
-
+	const sections: FoldableSection[] = scanFoldableSections(lines);
+	return sections.map((sec) => {
+		const startLine = doc.line(sec.startLine + 1);
+		const endLine = sec.hasContent ? doc.line(sec.endLine + 1) : startLine;
 		return {
-			headingIndex: idx,
-			level: h.level,
-			lineNumber: h.lineNumber,
-			lineFrom: h.lineFrom,
-			lineTo: h.lineTo,
-			sectionEnd,
-			hasContent
+			foldId: sec.foldId,
+			kind: sec.kind,
+			level: sec.level,
+			lineNumber: startLine.number,
+			lineFrom: startLine.from,
+			lineTo: startLine.to,
+			sectionEnd: sec.hasContent ? endLine.to : startLine.to,
+			hasContent: sec.hasContent
 		};
 	});
 }
 
-function indexHeadingsByLineFrom(headings: HeadingInfo[]): Map<number, HeadingInfo> {
-	const map = new Map<number, HeadingInfo>();
-	for (const h of headings) {
-		map.set(h.lineFrom, h);
+function indexByLineFrom(items: FoldableLineInfo[]): Map<number, FoldableLineInfo> {
+	const map = new Map<number, FoldableLineInfo>();
+	for (const item of items) {
+		map.set(item.lineFrom, item);
 	}
 	return map;
 }
 
-export const setCollapsedHeadingsEffect = StateEffect.define<Set<number>>();
-export const toggleHeadingIndexEffect = StateEffect.define<number>();
+export const setCollapsedFoldsEffect = StateEffect.define<Set<string>>();
+export const toggleFoldIdEffect = StateEffect.define<string>();
 
-const headingToggleCallbackFacet = Facet.define<
-	((indices: Set<number>) => void) | null,
-	((indices: Set<number>) => void) | null
+const foldToggleCallbackFacet = Facet.define<
+	((ids: Set<string>) => void) | null,
+	((ids: Set<string>) => void) | null
 >({
 	combine: (values) => values.find((v) => v !== null) ?? null
 });
 
-interface HeadingFoldState {
-	collapsedIndices: Set<number>;
-	headings: HeadingInfo[];
-	headingsByLineFrom: Map<number, HeadingInfo>;
+interface FoldState {
+	collapsedIds: Set<string>;
+	items: FoldableLineInfo[];
+	itemsByLineFrom: Map<number, FoldableLineInfo>;
 	decorations: DecorationSet;
 }
 
+function setsEqual(a: Set<string>, b: Set<string>): boolean {
+	if (a.size !== b.size) return false;
+	for (const v of a) {
+		if (!b.has(v)) return false;
+	}
+	return true;
+}
+
+class FoldEllipsisWidget extends WidgetType {
+	foldId: string;
+
+	constructor(foldId: string) {
+		super();
+		this.foldId = foldId;
+	}
+
+	eq(other: FoldEllipsisWidget): boolean {
+		return this.foldId === other.foldId;
+	}
+
+	toDOM(view: EditorView): HTMLElement {
+		const btn = document.createElement('button');
+		btn.type = 'button';
+		btn.className = 'cm-fold-ellipsis';
+		btn.textContent = '···';
+		btn.setAttribute('aria-label', 'Expand folded content');
+		btn.onmousedown = (e) => {
+			e.preventDefault();
+			e.stopPropagation();
+			view.dispatch({ effects: toggleFoldIdEffect.of(this.foldId) });
+			const cb = view.state.facet(foldToggleCallbackFacet);
+			if (cb) {
+				const after = view.state.field(headingFoldField).collapsedIds;
+				cb(after);
+			}
+		};
+		return btn;
+	}
+
+	ignoreEvent(): boolean {
+		return true;
+	}
+}
+
 function buildFoldDecorations(
-	headings: HeadingInfo[],
-	collapsedIndices: Set<number>
+	items: FoldableLineInfo[],
+	collapsedIds: Set<string>
 ): DecorationSet {
-	const items: Range<Decoration>[] = [];
+	const decos: Range<Decoration>[] = [];
 	let hiddenUntil = -1;
 
-	for (const h of headings) {
-		if (h.lineFrom <= hiddenUntil) continue;
-		if (h.hasContent && collapsedIndices.has(h.headingIndex) && h.sectionEnd > h.lineTo) {
-			items.push(Decoration.replace({}).range(h.lineTo, h.sectionEnd));
-			hiddenUntil = h.sectionEnd;
+	for (const item of items) {
+		if (item.lineFrom <= hiddenUntil) continue;
+		if (item.hasContent && collapsedIds.has(item.foldId) && item.sectionEnd > item.lineTo) {
+			decos.push(
+				Decoration.replace({
+					widget: new FoldEllipsisWidget(item.foldId)
+				}).range(item.lineTo, item.sectionEnd)
+			);
+			hiddenUntil = item.sectionEnd;
 		}
 	}
 
-	return Decoration.set(items, true);
+	return Decoration.set(decos, true);
 }
 
-export const headingFoldField = StateField.define<HeadingFoldState>({
+export const headingFoldField = StateField.define<FoldState>({
 	create(state) {
-		const headings = scanDocumentHeadings(state.doc);
-		const collapsedIndices = new Set<number>();
+		const items = scanDocumentFoldables(state.doc);
+		const collapsedIds = new Set<string>();
 		return {
-			collapsedIndices,
-			headings,
-			headingsByLineFrom: indexHeadingsByLineFrom(headings),
+			collapsedIds,
+			items,
+			itemsByLineFrom: indexByLineFrom(items),
 			decorations: Decoration.none
 		};
 	},
 	update(value, tr) {
-		let collapsedIndices = value.collapsedIndices;
+		let collapsedIds = value.collapsedIds;
 		let changed = false;
 
 		for (const eff of tr.effects) {
-			if (eff.is(setCollapsedHeadingsEffect)) {
-				collapsedIndices = new Set(eff.value);
-				changed = true;
-			} else if (eff.is(toggleHeadingIndexEffect)) {
-				const next = new Set(collapsedIndices);
+			if (eff.is(setCollapsedFoldsEffect)) {
+				if (!setsEqual(collapsedIds, eff.value)) {
+					collapsedIds = new Set(eff.value);
+					changed = true;
+				}
+			} else if (eff.is(toggleFoldIdEffect)) {
+				const next = new Set(collapsedIds);
 				if (next.has(eff.value)) {
 					next.delete(eff.value);
 				} else {
 					next.add(eff.value);
 				}
-				collapsedIndices = next;
+				collapsedIds = next;
 				changed = true;
 			}
 		}
 
-		const headings = tr.docChanged ? scanDocumentHeadings(tr.state.doc) : value.headings;
-		const headingsByLineFrom = tr.docChanged
-			? indexHeadingsByLineFrom(headings)
-			: value.headingsByLineFrom;
+		const items = tr.docChanged ? scanDocumentFoldables(tr.state.doc) : value.items;
+		const itemsByLineFrom = tr.docChanged ? indexByLineFrom(items) : value.itemsByLineFrom;
 
-		// If the user pressed Enter/typed right inside a collapsed section, auto-unfold that heading
-		if (tr.docChanged && collapsedIndices.size > 0) {
-			const head = tr.state.selection.main.head;
-			let autoUnfolded = false;
-			const next = new Set(collapsedIndices);
-			for (const h of headings) {
-				if (next.has(h.headingIndex) && head > h.lineTo && head <= h.sectionEnd) {
-					next.delete(h.headingIndex);
-					autoUnfolded = true;
+		// Remap collapsed fold IDs through document edits so inserting/deleting lines above keeps folds attached
+		if (tr.docChanged && collapsedIds.size > 0) {
+			const remapped = new Set<string>();
+			for (const oldItem of value.items) {
+				if (!collapsedIds.has(oldItem.foldId)) continue;
+				const mappedPos = tr.changes.mapPos(oldItem.lineFrom, 1);
+				const mappedLineFrom = tr.state.doc.lineAt(mappedPos).from;
+				const matched = itemsByLineFrom.get(mappedLineFrom);
+				if (matched && matched.kind === oldItem.kind && matched.hasContent) {
+					remapped.add(matched.foldId);
 				}
 			}
-			if (autoUnfolded) {
-				collapsedIndices = next;
+			// Preserve any fold IDs that weren't present in old items (e.g., set in same transaction)
+			for (const id of collapsedIds) {
+				if (!value.items.some((it) => it.foldId === id)) {
+					remapped.add(id);
+				}
+			}
+
+			// Auto-unfold if cursor/edit landed inside a collapsed range
+			const head = tr.state.selection.main.head;
+			for (const item of items) {
+				if (remapped.has(item.foldId) && head > item.lineTo && head <= item.sectionEnd) {
+					remapped.delete(item.foldId);
+				}
+			}
+
+			if (!setsEqual(collapsedIds, remapped)) {
+				collapsedIds = remapped;
 				changed = true;
 			}
 		}
@@ -196,43 +215,50 @@ export const headingFoldField = StateField.define<HeadingFoldState>({
 		if (!changed && !tr.docChanged) return value;
 
 		return {
-			collapsedIndices,
-			headings,
-			headingsByLineFrom,
-			decorations: buildFoldDecorations(headings, collapsedIndices)
+			collapsedIds,
+			items,
+			itemsByLineFrom,
+			decorations: buildFoldDecorations(items, collapsedIds)
 		};
 	},
 	provide: (f) => EditorView.decorations.from(f, (v) => v.decorations)
 });
 
-class HeadingFoldMarker extends GutterMarker {
-	headingIndex: number;
+class FoldGutterMarker extends GutterMarker {
+	foldId: string;
+	kind: 'heading' | 'point';
 	collapsed: boolean;
 
-	constructor(headingIndex: number, collapsed: boolean) {
+	constructor(foldId: string, kind: 'heading' | 'point', collapsed: boolean) {
 		super();
-		this.headingIndex = headingIndex;
+		this.foldId = foldId;
+		this.kind = kind;
 		this.collapsed = collapsed;
 	}
 
-	eq(other: HeadingFoldMarker): boolean {
-		return this.headingIndex === other.headingIndex && this.collapsed === other.collapsed;
+	eq(other: FoldGutterMarker): boolean {
+		return (
+			this.foldId === other.foldId &&
+			this.kind === other.kind &&
+			this.collapsed === other.collapsed
+		);
 	}
 
 	toDOM(view: EditorView): HTMLElement {
 		const btn = document.createElement('button');
 		btn.type = 'button';
-		btn.className = `cm-heading-fold-btn${this.collapsed ? ' is-collapsed' : ''}`;
-		btn.setAttribute('aria-label', this.collapsed ? 'Expand section' : 'Collapse section');
+		btn.className = `cm-heading-fold-btn${this.kind === 'point' ? ' is-point' : ''}${this.collapsed ? ' is-collapsed' : ''}`;
+		const noun = this.kind === 'point' ? 'point' : 'section';
+		btn.setAttribute('aria-label', this.collapsed ? `Expand ${noun}` : `Collapse ${noun}`);
 		btn.setAttribute('aria-expanded', String(!this.collapsed));
 		btn.innerHTML = chevronRightSvg;
 		btn.onmousedown = (e) => {
 			e.preventDefault();
 			e.stopPropagation();
-			view.dispatch({ effects: toggleHeadingIndexEffect.of(this.headingIndex) });
-			const cb = view.state.facet(headingToggleCallbackFacet);
+			view.dispatch({ effects: toggleFoldIdEffect.of(this.foldId) });
+			const cb = view.state.facet(foldToggleCallbackFacet);
 			if (cb) {
-				const after = view.state.field(headingFoldField).collapsedIndices;
+				const after = view.state.field(headingFoldField).collapsedIds;
 				cb(after);
 			}
 		};
@@ -241,20 +267,36 @@ class HeadingFoldMarker extends GutterMarker {
 }
 
 export function headingFoldExtension(
-	onCollapsedChange?: (indices: Set<number>) => void
+	onCollapsedChange?: (ids: Set<string>) => void
 ): Extension {
 	return [
-		headingToggleCallbackFacet.of(onCollapsedChange ?? null),
+		foldToggleCallbackFacet.of(onCollapsedChange ?? null),
 		headingFoldField,
+		EditorView.updateListener.of((update) => {
+			if (!onCollapsedChange) return;
+			const prev = update.startState.field(headingFoldField).collapsedIds;
+			const next = update.state.field(headingFoldField).collapsedIds;
+			const fromExternalSync = update.transactions.some((tr) =>
+				tr.effects.some((e) => e.is(setCollapsedFoldsEffect))
+			);
+			const fromManualToggle = update.transactions.some((tr) =>
+				tr.effects.some((e) => e.is(toggleFoldIdEffect))
+			);
+			// Notify when doc edits remapped or auto-unfolded collapsed IDs
+			if (!fromExternalSync && !fromManualToggle && !setsEqual(prev, next)) {
+				onCollapsedChange(next);
+			}
+		}),
 		gutter({
 			class: 'cm-heading-fold-gutter',
 			lineMarker(view, line) {
 				const foldState = view.state.field(headingFoldField);
-				const heading = foldState.headingsByLineFrom.get(line.from);
-				if (!heading || !heading.hasContent) return null;
-				return new HeadingFoldMarker(
-					heading.headingIndex,
-					foldState.collapsedIndices.has(heading.headingIndex)
+				const item = foldState.itemsByLineFrom.get(line.from);
+				if (!item || !item.hasContent) return null;
+				return new FoldGutterMarker(
+					item.foldId,
+					item.kind,
+					foldState.collapsedIds.has(item.foldId)
 				);
 			},
 			lineMarkerChange(update) {
@@ -262,7 +304,7 @@ export function headingFoldExtension(
 					update.docChanged ||
 					update.transactions.some((tr) =>
 						tr.effects.some(
-							(e) => e.is(setCollapsedHeadingsEffect) || e.is(toggleHeadingIndexEffect)
+							(e) => e.is(setCollapsedFoldsEffect) || e.is(toggleFoldIdEffect)
 						)
 					)
 				);

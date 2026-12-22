@@ -1,10 +1,10 @@
 export {
 	headingFoldExtension,
 	headingFoldField,
-	scanDocumentHeadings,
-	setCollapsedHeadingsEffect,
-	toggleHeadingIndexEffect,
-	type HeadingInfo
+	scanDocumentFoldables,
+	setCollapsedFoldsEffect,
+	toggleFoldIdEffect,
+	type FoldableLineInfo
 } from './headingFold.ts';
 export { livePreviewPlugin, textSelectionPlugin } from './liveDecorations.ts';
-export { applyEditorFormat, smartMarkdownEnter } from './commands.ts';
+export { applyEditorFormat, smartMarkdownBackspace, smartMarkdownEnter } from './commands.ts';
