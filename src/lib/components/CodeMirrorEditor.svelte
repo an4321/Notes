@@ -120,9 +120,15 @@
 
 <script lang="ts">
 	import { onDestroy, onMount, untrack } from 'svelte';
-	import { Compartment, EditorSelection, EditorState } from '@codemirror/state';
+	import { Compartment, EditorSelection, EditorState, Prec } from '@codemirror/state';
 	import { EditorView, drawSelection, keymap, panels, placeholder } from '@codemirror/view';
-	import { defaultKeymap, history, historyKeymap, indentWithTab } from '@codemirror/commands';
+	import {
+		defaultKeymap,
+		history,
+		historyKeymap,
+		indentLess,
+		indentMore
+	} from '@codemirror/commands';
 	import { indentUnit } from '@codemirror/language';
 	import { markdown, markdownLanguage } from '@codemirror/lang-markdown';
 	import { GFM } from '@lezer/markdown';
@@ -134,7 +140,8 @@
 		setCollapsedFoldsEffect,
 		smartMarkdownBackspace,
 		smartMarkdownEnter,
-		textSelectionPlugin
+		textSelectionPlugin,
+		toggleFoldAtCursor
 	} from '#lib/editor/livePreview.ts';
 
 	interface Props {
@@ -183,6 +190,16 @@
 		activeSaveCallback = onSaveCommand;
 		vimNotificationRef = onVimNotification;
 	});
+
+	function isVimNormalMode(editorView: EditorView): boolean {
+		if (!vimEnabled) return false;
+		if (!loadedVimModule) return true;
+		const cm = loadedVimModule.getCM(editorView);
+		if (cm?.state?.dialog) return false;
+		const v = cm?.state?.vim;
+		if (!v) return true;
+		return !v.insertMode && !v.visualMode && !v.visualLine && !v.visualBlock;
+	}
 
 	function readVimModeLabel(editorView: EditorView): string {
 		if (!loadedVimModule) return 'NORMAL';
@@ -321,6 +338,26 @@
 			extensions: [
 				EditorState.tabSize.of(4),
 				indentUnit.of('    '),
+				Prec.high(
+					EditorView.domEventHandlers({
+						keydown(event, editorView) {
+							if (
+								event.key === 'Tab' &&
+								!event.ctrlKey &&
+								!event.metaKey &&
+								!event.altKey &&
+								isVimNormalMode(editorView)
+							) {
+								event.preventDefault();
+								if (!event.shiftKey) {
+									toggleFoldAtCursor(editorView);
+								}
+								return true;
+							}
+							return false;
+						}
+					})
+				),
 				panelCompartment.of(panelContainerEl ? panels({ bottomContainer: panelContainerEl }) : []),
 				vimCompartment.of(vimExt),
 				EditorView.contentAttributes.of({
@@ -355,7 +392,20 @@
 						key: 'Backspace',
 						run: smartMarkdownBackspace
 					},
-					indentWithTab,
+					{
+						key: 'Tab',
+						run: (v) => {
+							if (isVimNormalMode(v)) {
+								toggleFoldAtCursor(v);
+								return true;
+							}
+							return indentMore(v);
+						},
+						shift: (v) => {
+							if (isVimNormalMode(v)) return true;
+							return indentLess(v);
+						}
+					},
 					...defaultKeymap,
 					...historyKeymap,
 					{

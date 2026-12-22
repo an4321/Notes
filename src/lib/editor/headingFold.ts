@@ -26,6 +26,8 @@ export interface FoldableLineInfo {
 	lineTo: number;
 	sectionEnd: number;
 	hasContent: boolean;
+	startLine: number;
+	endLine: number;
 }
 
 /** Scan a CodeMirror document for both foldable headings and foldable points. */
@@ -47,7 +49,9 @@ export function scanDocumentFoldables(doc: EditorState['doc']): FoldableLineInfo
 			lineFrom: startLine.from,
 			lineTo: startLine.to,
 			sectionEnd: sec.hasContent ? endLine.to : startLine.to,
-			hasContent: sec.hasContent
+			hasContent: sec.hasContent,
+			startLine: sec.startLine,
+			endLine: sec.endLine
 		};
 	});
 }
@@ -264,6 +268,26 @@ class FoldGutterMarker extends GutterMarker {
 		};
 		return btn;
 	}
+}
+
+/** Toggle folding for the heading or foldable point directly on the cursor's current line. */
+export function toggleFoldAtCursor(view: EditorView): boolean {
+	const foldState = view.state.field(headingFoldField, false);
+	if (!foldState) return false;
+
+	const cursorLine = view.state.doc.lineAt(view.state.selection.main.head);
+	const target = foldState.itemsByLineFrom.get(cursorLine.from);
+	if (!target || !target.hasContent) return false;
+
+	view.dispatch({
+		effects: toggleFoldIdEffect.of(target.foldId)
+	});
+
+	const cb = view.state.facet(foldToggleCallbackFacet);
+	if (cb) {
+		cb(view.state.field(headingFoldField).collapsedIds);
+	}
+	return true;
 }
 
 export function headingFoldExtension(

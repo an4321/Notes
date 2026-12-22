@@ -265,3 +265,20 @@ export function scanFoldableSections(lines: readonly string[]): FoldableSection[
 	sections.sort((a, b) => a.startLine - b.startLine);
 	return sections;
 }
+
+/**
+ * Resolve the foldable heading or point directly on the given 0-based line.
+ * Returns the section only if that line itself is a heading with content or a point with sub-items.
+ */
+export function findFoldTargetAtLine(
+	sections: readonly FoldableSection[],
+	lineIndex: number
+): FoldableSection | null {
+	for (const sec of sections) {
+		if (sec.startLine === lineIndex) {
+			return sec.hasContent ? sec : null;
+		}
+		if (sec.startLine > lineIndex) break;
+	}
+	return null;
+}

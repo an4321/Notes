@@ -3,6 +3,7 @@ export {
 	headingFoldField,
 	scanDocumentFoldables,
 	setCollapsedFoldsEffect,
+	toggleFoldAtCursor,
 	toggleFoldIdEffect,
 	type FoldableLineInfo
 } from './headingFold.ts';

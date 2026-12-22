@@ -4,7 +4,12 @@ import { EditorSelection, EditorState, type Transaction } from '@codemirror/stat
 import { indentLess, indentMore } from '@codemirror/commands';
 import { indentUnit } from '@codemirror/language';
 import type { EditorView } from '@codemirror/view';
-import { getIndentMetrics, matchPointLine, scanFoldableSections } from './fold.ts';
+import {
+	findFoldTargetAtLine,
+	getIndentMetrics,
+	matchPointLine,
+	scanFoldableSections
+} from './fold.ts';
 import { smartMarkdownBackspace, smartMarkdownEnter } from './editor/commands.ts';
 import { renderMarkdown } from './markdown.ts';
 
@@ -169,6 +174,28 @@ describe('scanFoldableSections', () => {
 		assert.equal(parent.hasContent, true);
 		// Ends at closing ``` (line 5), leaving blank line 6 visible before - Next sibling (line 7)
 		assert.equal(parent.endLine, 5);
+	});
+
+	it('resolves fold target strictly on the cursor line (headings and points with sub-points only)', () => {
+		const lines = [
+			'# Section',
+			'- Parent',
+			'    - Child',
+			'        - Grandchild',
+			'    - Sibling child',
+			'- Top-level leaf'
+		];
+		const sections = scanFoldableSections(lines);
+
+		// Directly on foldable heading / points with sub-points
+		assert.equal(findFoldTargetAtLine(sections, 0)?.foldId, 'h:0');
+		assert.equal(findFoldTargetAtLine(sections, 1)?.foldId, 'p:0');
+		assert.equal(findFoldTargetAtLine(sections, 2)?.foldId, 'p:1');
+
+		// On leaf points (no sub-points) -> null (does not fold parent)
+		assert.equal(findFoldTargetAtLine(sections, 3), null);
+		assert.equal(findFoldTargetAtLine(sections, 4), null);
+		assert.equal(findFoldTargetAtLine(sections, 5), null);
 	});
 });
 

@@ -2,9 +2,6 @@
 when i make something bold and click on bold again it add more ** instead of
 doing that toggle it.
 
-a completly node based notes app.
-workspace -> nodes (id, content, parent_id, child_id)
-
 # Todo:
 - All this note files can be too big to be saved every time?
   Should i use object storage?
