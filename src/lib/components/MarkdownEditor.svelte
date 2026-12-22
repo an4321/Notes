@@ -394,7 +394,7 @@
 			<div class="mx-auto flex min-h-full max-w-3xl flex-col">
 				<!-- Centered Apple Notes Metadata -->
 				<div
-					class="mb-4 flex flex-wrap items-center justify-center gap-2 text-xs text-[var(--notes-text-muted)] md:text-[13px]"
+					class="mb-4 flex flex-wrap items-center justify-center gap-2 text-sm text-[var(--notes-text-muted)] md:text-[13px]"
 				>
 					<span>{formatFullDate(note.updatedAt)}</span>
 					{#if !noteLoading && !noteLoadError}
